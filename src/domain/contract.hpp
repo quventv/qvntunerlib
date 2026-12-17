@@ -34,6 +34,8 @@ public:
     }
 
 private:
+    /// @brief The default handler: writes the condition to the standard error and ends the process.
+    /// @param condition The text of the condition.
     static void end_process(std::string_view condition)
     {
         const std::string text(condition);
@@ -41,6 +43,8 @@ private:
         std::abort();
     }
 
+    /// @brief Gets the place that holds the handler of the process, made on first use.
+    /// @return The slot.
     static std::atomic<Handler>& slot() noexcept
     {
         static std::atomic<Handler> handler{&end_process};

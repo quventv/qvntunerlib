@@ -57,18 +57,19 @@ struct ScanCheckpoint {
     std::vector<ScanIssue> issues;
     /// @brief The last failure of the pending interrupted group, until a retry completes it.
     std::optional<ScanIssue> pending_issue;
+    /// @brief The number of groups appended from discovered delivery descriptors.
+    std::size_t discovered_groups = 0;
+    /// @brief Whether the discovery limit has already been reported.
+    bool discovery_limited = false;
 
     /// @brief Gets the issues of consumed groups plus the interrupted candidate, if any.
+    /// @return The issues, in scan order.
     [[nodiscard]] std::vector<ScanIssue> reported_issues() const
     {
         auto result = issues;
         if (pending_issue) { result.push_back(*pending_issue); }
         return result;
     }
-    /// @brief The number of groups appended from discovered delivery descriptors.
-    std::size_t discovered_groups = 0;
-    /// @brief Whether the discovery limit has already been reported.
-    bool discovery_limited = false;
 };
 
 /// @brief Holds what a scan found.

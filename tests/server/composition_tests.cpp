@@ -1,6 +1,10 @@
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -22,12 +26,16 @@ namespace {
 /// @brief Answers a passport for every device, as a platform that reads them does.
 class AnyPassport final : public application::DeviceCapabilityProbe {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
         return testing::bare_passport();
     }
 };
 
+/// @brief Makes a channel on a terrestrial carrier.
+/// @param number The assigned number.
+/// @return The channel.
 application::Channel channel(std::uint32_t number)
 {
     return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(1), std::nullopt, "n"}, number},
@@ -35,6 +43,7 @@ application::Channel channel(std::uint32_t number)
 }
 
 /// @brief Reads the routes the native interface document puts in its table, with the placeholders filled.
+/// @return The method and the path of each route, once.
 std::vector<std::pair<std::string, std::string>> documented_routes()
 {
     const std::ifstream file(QVN_NATIVE_API_DOC);

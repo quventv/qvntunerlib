@@ -48,6 +48,7 @@ public:
     }
 
 private:
+    /// @brief The secret.
     std::string secret_;
 };
 
@@ -78,8 +79,10 @@ public:
     }
 
 private:
+    /// @brief The token checked.
     const BearerToken& token_;
 };
+
 /// @brief Serves the routes of one area of the native interface.
 /// @details A group is mounted once, before the frontend starts, and outlives it; its handlers run on the
 /// worker threads of the frontend.
@@ -114,6 +117,7 @@ public:
     }
 
 protected:
+    /// @brief Only a derived class makes a group.
     RouteGroup() = default;
     RouteGroup(const RouteGroup&) = default;
     RouteGroup& operator=(const RouteGroup&) = default;

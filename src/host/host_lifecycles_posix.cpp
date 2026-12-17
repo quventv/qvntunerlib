@@ -7,8 +7,13 @@
 namespace qvn::host {
 
 namespace {
+
+/// @brief The flag the handlers set.
 std::atomic_bool* process_stop = nullptr;
+
+/// @brief Sets the stop flag; the handler of the signals.
 extern "C" void signal_stop(int) { process_stop->store(true, std::memory_order_relaxed); }
+
 } // namespace
 
 void install_stop_handlers(std::atomic_bool& stop)
@@ -20,11 +25,19 @@ void install_stop_handlers(std::atomic_bool& stop)
     std::signal(SIGPIPE, SIG_IGN);
 }
 
+/// @brief Watches the parent process by its identifier.
 class ChildLifecycle::ParentWatch final {
 public:
+    /// @brief Watches a parent.
+    /// @param parent The identifier of the parent.
     explicit ParentWatch(std::uint32_t parent) noexcept : parent_(parent) {}
+
+    /// @brief Tells whether the parent ended.
+    /// @return True when the process has another parent now.
     [[nodiscard]] bool gone() const { return parent_ != static_cast<std::uint32_t>(getppid()); }
+
 private:
+    /// @brief The identifier of the parent.
     std::uint32_t parent_;
 };
 

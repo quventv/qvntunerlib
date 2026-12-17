@@ -3,7 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
+#include <optional>
 #include <vector>
 
 #include "application/teletext/hamming.hpp"
@@ -15,22 +15,34 @@ namespace qvn::testing {
 
 /// @brief The flags and national option a header can carry, as their bit values.
 struct TeletextHeaderControls {
+    /// @brief The erase flag.
     bool erase = false;
+    /// @brief The newsflash flag.
     bool newsflash = false;
+    /// @brief The subtitle flag.
     bool subtitle = false;
+    /// @brief The flag that suppresses the header.
     bool suppress_header = false;
+    /// @brief The update flag.
     bool update = false;
+    /// @brief The interrupted sequence flag.
     bool interrupted = false;
+    /// @brief The flag that inhibits the display.
     bool inhibit_display = false;
+    /// @brief The serial magazine flag.
     bool serial = false;
+    /// @brief The national option, 0 to 7.
     unsigned national_option = 0;
 };
 
 /// @brief Keeps the pages an assembler hands over.
 class CollectingPageSink final : public application::teletext::TeletextPageSink {
 public:
+    /// @brief Keeps a page.
+    /// @param completed The page.
     void page(const application::teletext::TeletextPage& completed) override { pages.push_back(completed); }
 
+    /// @brief The pages handed over, in order.
     std::vector<application::teletext::TeletextPage> pages;
 };
 
@@ -97,6 +109,12 @@ public:
     }
 
     /// @brief Makes a header packet.
+    /// @param magazine The magazine, 1 to 8.
+    /// @param page The page number, 0x00 to 0xFF.
+    /// @param subcode The sub-code, S4 S3 S2 S1.
+    /// @param controls The control bits.
+    /// @param title The text of the 32 bytes of the header, as characters.
+    /// @return The packet.
     [[nodiscard]] application::teletext::TeletextPacket header(unsigned magazine, std::uint8_t page, std::uint16_t subcode = 0,
         const Controls& controls = {}, const char* title = "") const
     {
@@ -153,6 +171,10 @@ public:
     }
 
     /// @brief Makes a header as the assembler reads it from a packet.
+    /// @param magazine The magazine, 1 to 8.
+    /// @param page The page number.
+    /// @param option The national option.
+    /// @return The header, with no flag set and the sub-code 0.
     [[nodiscard]] application::teletext::TeletextPageHeader plain_header(std::uint8_t magazine = 1, std::uint8_t page = 0, std::uint8_t option = 0) const
     {
         return {.magazine = magazine, .page = page, .subcode = 0, .erase = false, .newsflash = false, .subtitle = false,
@@ -160,8 +182,11 @@ public:
     }
 
 private:
+    /// @brief Codes the nibbles of a header.
     application::teletext::Hamming84 nibbles_;
+    /// @brief Codes the triplets of an enhancement packet.
     application::teletext::Hamming2418 triplet_code_;
+    /// @brief Codes the characters of a row.
     application::teletext::OddParity parity_;
 };
 

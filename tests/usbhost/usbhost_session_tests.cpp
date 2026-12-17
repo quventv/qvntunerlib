@@ -2,9 +2,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,15 +16,22 @@
 #include <utility>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <csignal>
+#include <sys/resource.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/eventually.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "../support/scratch_path.hpp"
-#include "application/silent_diagnostics.hpp"
-#include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
+#include "adapters/usbhost/usbhost_session.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "fake_bridge.hpp"
 
 using namespace qvn;
@@ -72,10 +83,60 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 
 namespace {
 
+/// @brief What the bridge says when a connection opens.
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
 
+/// @brief The connections a start leaves a scripted bridge with.
+struct Opened {
+    /// @brief The control connection.
+    testing::FakeBridge::Socket control;
+    /// @brief The stream connection.
+    testing::FakeBridge::Socket stream;
+};
 
+/// @brief Plays the bridge side of a start: greets the control connection, accepts the tune and the first status, then greets the stream connection.
+/// @param fake The bridge.
+/// @param status The answer to the first status request, with its line end.
+/// @param tune_request Receives the tune request when it is not null.
+/// @return Both connections.
+Opened accept_start(testing::FakeBridge& fake, std::string_view status = "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n",
+    std::string* tune_request = nullptr)
+{
+    const auto control = fake.accept();
+    static_cast<void>(fake.line(control));
+    fake.send(control, greeting);
+    auto request = fake.line(control);
+    if (tune_request) { *tune_request = std::move(request); }
+    fake.send(control, "{\"id\":1,\"ok\":true}\n");
+    static_cast<void>(fake.line(control));
+    fake.send(control, status);
+    const auto stream = fake.accept();
+    static_cast<void>(fake.line(stream));
+    fake.send(stream, greeting);
+    return {control, stream};
 }
+
+/// @brief Starts a tune against a bridge that answers the greeting with the bytes given and leaves.
+/// @param answer The bytes the bridge answers with.
+/// @param diagnostics Where the session reports.
+/// @return The result of the start.
+std::expected<void, application::TunerError> tune_against_greeting(std::string answer, testing::RecordingDiagnostics& diagnostics)
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([answer = std::move(answer)](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, answer);
+        fake.close(control);
+    });
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
+    peer.join();
+    return tuned;
+}
+
+} // namespace
 
 TEST_CASE("The USB bridge sends a split packet without losing its boundaries")
 {
@@ -134,16 +195,7 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, std::string(greeting));
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, std::string(greeting));
+        const auto [control, stream] = accept_start(fake);
         static_cast<void>(fake.line(control));
         fake.send(control, "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"strength_mdbm\":-58000,\"cnr_mdb\":29750}\n");
         static_cast<void>(fake.line(control));
@@ -177,16 +229,7 @@ TEST_CASE("The USB bridge gives the measures it states before a lock and loses n
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, std::string(greeting));
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, std::string(greeting));
+        const auto [control, stream] = accept_start(fake);
         const std::array<std::string_view, 6> answers{
             "{\"id\":3,\"ok\":true,\"state\":\"tuning\",\"strength_mdbm\":-80000}\n",
             "{\"id\":4,\"ok\":true,\"state\":\"no_signal\",\"strength_mdbm\":-75000}\n",
@@ -240,16 +283,7 @@ TEST_CASE("Data the bridge reports lost is a warning when the count grows, with 
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, std::string(greeting));
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"overflows\":0,\"discarded_bytes\":0}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, std::string(greeting));
+        const auto [control, stream] = accept_start(fake, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"overflows\":0,\"discarded_bytes\":0}\n");
         const std::array<std::string_view, 5> answers{
             "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"overflows\":2,\"discarded_bytes\":0}\n",
             "{\"id\":4,\"ok\":true,\"state\":\"locked\",\"overflows\":2,\"discarded_bytes\":0}\n",
@@ -297,16 +331,7 @@ TEST_CASE("Bytes the bridge discarded before its stream connection was open are 
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, std::string(greeting));
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":4000}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, std::string(greeting));
+        const auto [control, stream] = accept_start(fake, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":4000}\n");
         const std::array<std::string_view, 3> answers{
             "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":9000}\n",
             "{\"id\":4,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":9000}\n",
@@ -369,16 +394,7 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
         testing::FakeBridge peer;
         REQUIRE(peer.listening());
         peer.run([&](testing::FakeBridge& fake) {
-            const auto control = fake.accept();
-            static_cast<void>(fake.line(control));
-            fake.send(control, greeting);
-            static_cast<void>(fake.line(control));
-            fake.send(control, "{\"id\":1,\"ok\":true}\n");
-            static_cast<void>(fake.line(control));
-            fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-            const auto stream = fake.accept();
-            static_cast<void>(fake.line(stream));
-            fake.send(stream, greeting);
+            const auto [control, stream] = accept_start(fake);
             fake.send(control, "{\"event\":\"stream.closed\",\"reason\":\"" + std::string(reason) + "\"}\n");
             static_cast<void>(fake.line(control));
             fake.send(control, "{\"id\":3,\"ok\":true,\"state\":\"locked\"}\n");
@@ -404,16 +420,7 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
         for (std::size_t index = 0; index < requests.size(); ++index) {
-            const auto control = fake.accept();
-            static_cast<void>(fake.line(control));
-            fake.send(control, greeting);
-            requests[index] = fake.line(control);
-            fake.send(control, "{\"id\":1,\"ok\":true}\n");
-            static_cast<void>(fake.line(control));
-            fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-            const auto stream = fake.accept();
-            static_cast<void>(fake.line(stream));
-            fake.send(stream, greeting);
+            const auto [control, stream] = accept_start(fake, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n", &requests[index]);
             static_cast<void>(fake.line(control));
             fake.close(stream);
             fake.close(control);
@@ -431,21 +438,13 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
 }
+
 TEST_CASE("The quality the bridge states is a share from 0 to 100 and anything else is left out")
 {
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, greeting);
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, greeting);
+        const auto [control, stream] = accept_start(fake);
         int id = 2;
         for (const std::string_view quality : {"87", "0", "100", "101", "-1", "\"87\"", "87.5", "null"}) {
             static_cast<void>(fake.line(control));
@@ -468,22 +467,14 @@ TEST_CASE("The quality the bridge states is a share from 0 to 100 and anything e
     peer.join();
     CHECK(read == std::vector<std::optional<long long>>{87, 0, 100, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt});
 }
+
 TEST_CASE("A cable tune names its symbol rate and no bandwidth")
 {
     std::string request;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, greeting);
-        request = fake.line(control);
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, greeting);
+        const auto [control, stream] = accept_start(fake, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n", &request);
         static_cast<void>(fake.line(control));
         fake.close(stream);
         fake.close(control);
@@ -499,6 +490,7 @@ TEST_CASE("A cable tune names its symbol rate and no bandwidth")
     CHECK(request.find("bandwidth_hz") == std::string::npos);
     CHECK(request.find("\"plp\"") == std::string::npos);
 }
+
 TEST_CASE("A bridge that says no signal while a lock is awaited is waited on until the lock wait ends")
 {
     testing::FakeBridge peer;
@@ -597,6 +589,7 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
     REQUIRE_FALSE(unnamed);
     CHECK(unnamed.error() == application::TunerError::failed);
 }
+
 TEST_CASE("The USB inventory says a device is on USB with its identifiers, and that only tuner zero is made on it")
 {
     testing::FakeBridge peer;
@@ -629,8 +622,11 @@ TEST_CASE("The USB inventory says a device is on USB with its identifiers, and t
 
 TEST_CASE("The USB identity is the model and the serial number, else the bus and the ports, else nothing, and a member that is not well formed is left out", "[usbhost][identity]")
 {
+    /// @brief The USB member a bridge states and the identity it gives.
     struct Described {
+        /// @brief The USB member as the bridge states it.
         std::string_view usb;
+        /// @brief The identity the inventory gives.
         std::string_view identity;
     };
     const std::array<Described, 15> cases{{
@@ -789,16 +785,7 @@ TEST_CASE("The answer to a request that was given up is not taken for the answer
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, std::string(greeting));
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n");
-        static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true}\n{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
-        const auto stream = fake.accept();
-        static_cast<void>(fake.line(stream));
-        fake.send(stream, greeting);
+        const auto [control, stream] = accept_start(fake, "{\"id\":1,\"ok\":true}\n{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
         static_cast<void>(fake.line(control));
         fake.close(stream);
         fake.close(control);
@@ -866,27 +853,6 @@ TEST_CASE("The USB inventory lists the tuner a bridge describes, nothing for an 
     CHECK(missing->empty());
 }
 
-namespace {
-
-/// @brief Starts a tune against a bridge that answers the greeting with the bytes given and leaves.
-std::expected<void, application::TunerError> tune_against_greeting(std::string answer, testing::RecordingDiagnostics& diagnostics)
-{
-    testing::FakeBridge peer;
-    REQUIRE(peer.listening());
-    peer.run([answer = std::move(answer)](testing::FakeBridge& fake) {
-        const auto control = fake.accept();
-        static_cast<void>(fake.line(control));
-        fake.send(control, answer);
-        fake.close(control);
-    });
-    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
-    auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
-    peer.join();
-    return tuned;
-}
-
-} // namespace
-
 TEST_CASE("A bridge that greets with text that is no JSON is refused as a failure and the refusal is told", "[usbhost][wire]")
 {
     testing::RecordingDiagnostics diagnostics;
@@ -933,16 +899,13 @@ TEST_CASE("A USB backend built with no multiplex decoder says so, and says that 
 
 #if !defined(_WIN32)
 
-#include <csignal>
-#include <sys/resource.h>
-#include <sys/time.h>
-#include <unistd.h>
-
 namespace {
 
 static_assert(std::atomic<unsigned>::is_always_lock_free, "A signal handler counts in it.");
+/// @brief How many alarms the process has received.
 std::atomic<unsigned> alarms{0};
 
+/// @brief Counts an alarm.
 extern "C" void note_alarm(int) { ++alarms; }
 
 /// @brief Waits until signals have interrupted the client five times more.
@@ -955,6 +918,7 @@ void until_interrupted()
 /// @brief Delivers SIGALRM to the process every millisecond, with no restart of the calls it interrupts.
 class AlarmEveryMillisecond final {
 public:
+    /// @brief Starts the alarms.
     AlarmEveryMillisecond()
     {
         struct sigaction action{};
@@ -964,6 +928,7 @@ public:
         const itimerval every{{0, 1000}, {0, 1000}};
         setitimer(ITIMER_REAL, &every, nullptr);
     }
+    /// @brief Stops the alarms and restores the handler.
     ~AlarmEveryMillisecond()
     {
         const itimerval never{};
@@ -974,6 +939,7 @@ public:
     AlarmEveryMillisecond& operator=(const AlarmEveryMillisecond&) = delete;
 
 private:
+    /// @brief The handler that stood before.
     struct sigaction previous_{};
 };
 

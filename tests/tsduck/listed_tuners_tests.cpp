@@ -1,11 +1,14 @@
-#include "adapters/tsduck/tsduck_listed_tuners.hpp"
-#include "tsNullReport.h"
-#include "tsTuner.h"
-
+#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include "adapters/tsduck/tsduck_listed_tuners.hpp"
+#include "tsNullReport.h"
+#include "tsTuner.h"
+
+// TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
 
 using namespace qvn;
@@ -15,8 +18,12 @@ namespace {
 /// @brief A tuner that counts how often it was closed.
 class CountingTuner final : public ts::Tuner {
 public:
+    /// @brief Takes the context and the count of closings.
+    /// @param duck The context.
+    /// @param closes The count.
     CountingTuner(ts::DuckContext& duck, std::shared_ptr<int> closes) : ts::Tuner(duck), closes_(std::move(closes)) {}
 
+    /// @inheritdoc
     bool close(bool) override
     {
         ++*closes_;
@@ -24,22 +31,31 @@ public:
     }
 
 private:
+    /// @brief How many times the tuner was closed.
     std::shared_ptr<int> closes_;
 };
 
 /// @brief Makes the tuners a lister opens, one counter for each.
 struct Opened {
+    /// @brief Makes a counter for each tuner.
+    /// @param count The number of tuners.
     explicit Opened(std::size_t count) : closes(count) {
         for (auto& each : closes) { each = std::make_shared<int>(0); }
     }
 
     /// @brief Opens every tuner and answers whether the machine had no other.
+    /// @param duck The context.
+    /// @param tuners Receives the tuners.
+    /// @param whole What to answer.
+    /// @return `whole`.
     bool open(ts::DuckContext& duck, ts::TunerPtrVector& tuners, bool whole) const
     {
         for (const auto& each : closes) { tuners.push_back(std::make_shared<CountingTuner>(duck, each)); }
         return whole;
     }
 
+    /// @brief Counts the closings of all the tuners.
+    /// @return The count.
     [[nodiscard]] int total() const
     {
         int sum = 0;
@@ -47,6 +63,7 @@ struct Opened {
         return sum;
     }
 
+    /// @brief The count of closings of each tuner.
     std::vector<std::shared_ptr<int>> closes;
 };
 

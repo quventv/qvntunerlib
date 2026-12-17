@@ -12,10 +12,14 @@
 namespace qvn::host {
 namespace {
 
+/// @brief Serializes the start and the end of the session of the SDK, which is one for the process.
 std::mutex session_mutex;
 
+/// @brief The text every body starts with, followed by the site.
 constexpr std::string_view marker = "qvntuner condition ";
+/// @brief The release the events and the logs are tagged with.
 constexpr std::string_view release = "qvntuner@" QVN_VERSION "+" QVN_SOURCE_COMMIT;
+/// @brief The environment the events and the logs are tagged with.
 constexpr std::string_view environment = std::string_view(QVN_SOURCE_COMMIT) == "dev" ? "development" : "production";
 
 /// @brief The longest site a line may name.
@@ -23,6 +27,9 @@ constexpr std::size_t longest_site = 128;
 /// @brief The longest the external telemetry may take to send or to close, in milliseconds.
 constexpr std::uint64_t telemetry_wait_ms = 1000;
 
+/// @brief Tells whether a text is a site: letters, digits and a few marks.
+/// @param site The text.
+/// @return `true` if it is; otherwise, `false`.
 bool valid_site(std::string_view site)
 {
     return !site.empty() && site.size() <= longest_site && std::ranges::all_of(site, [](char c) {
@@ -31,11 +38,17 @@ bool valid_site(std::string_view site)
     });
 }
 
+/// @brief Makes the body of a line from its site.
+/// @param site The site.
+/// @return The body, with `unlocated` for a site that is not valid.
 std::string condition(std::string_view site)
 {
     return std::format("{}{}", marker, valid_site(site) ? site : "unlocated");
 }
 
+/// @brief Tells whether a body is one this host wrote.
+/// @param value The body.
+/// @return `true` for the marker followed by a valid site; otherwise, `false`.
 bool approved_body(sentry_value_t value)
 {
     if (sentry_value_get_type(value) != SENTRY_VALUE_TYPE_STRING) { return false; }
@@ -43,12 +56,19 @@ bool approved_body(sentry_value_t value)
     return body.starts_with(marker) && valid_site(body.substr(marker.size()));
 }
 
+/// @brief Copies a field that is set.
+/// @param to The object to copy into.
+/// @param from The object to copy from.
+/// @param key The field.
 void retain(sentry_value_t to, sentry_value_t from, const char* key)
 {
     const auto found = sentry_value_get_by_key(from, key);
     if (!sentry_value_is_null(found)) { sentry_value_set_by_key(to, key, sentry_value_incref(found)); }
 }
 
+/// @brief Cuts an event down to the fields the host allows, or drops it.
+/// @param event The event, which the function takes over.
+/// @return The clean event, or null for one whose body is not approved.
 sentry_value_t before_event(sentry_value_t event, sentry_hint_t*, void*)
 {
     const auto message = sentry_value_get_by_key(event, "message");
@@ -71,6 +91,9 @@ sentry_value_t before_event(sentry_value_t event, sentry_hint_t*, void*)
     return clean;
 }
 
+/// @brief Cuts a log line down to the fields the host allows, or drops it.
+/// @param log The line, which the function takes over.
+/// @return The clean line, or null for one whose body is not approved.
 sentry_value_t before_log(sentry_value_t log, void*)
 {
     const auto body = sentry_value_get_by_key(log, "body");
@@ -193,6 +216,7 @@ void SentryLogSink::sink_it_(const spdlog::details::log_msg& message)
     case spdlog::level::n_levels: return;
     }
 }
+
 void SentryLogSink::flush_() {}
 
 std::expected<spdlog::sink_ptr, std::string> SentrySinkFactory::open(std::string_view dsn, const std::filesystem::path& data) const

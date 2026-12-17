@@ -14,6 +14,7 @@ class HdHomeRunInventory final : public application::DeviceInventory {
 public:
     explicit HdHomeRunInventory(std::string source) : source_(std::move(source)) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         const auto count = HdHomeRunDiscovery().tuners(source_);

@@ -42,12 +42,17 @@ public:
     }
 
     /// @brief Gets the start.
+    /// @return The instant, in universal time.
     [[nodiscard]] constexpr std::chrono::sys_seconds from() const noexcept { return from_; }
 
     /// @brief Gets the end.
+    /// @return The instant, in universal time.
     [[nodiscard]] constexpr std::chrono::sys_seconds to() const noexcept { return to_; }
 
 private:
+    /// @brief Holds two instants already checked.
+    /// @param from The start.
+    /// @param to The end.
     constexpr GuideWindow(std::chrono::sys_seconds from, std::chrono::sys_seconds to) noexcept : from_(from), to_(to) {}
 
     std::chrono::sys_seconds from_;

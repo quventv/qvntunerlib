@@ -29,9 +29,12 @@ using application::teletext::TeletextLease;
 using application::teletext::TeletextOpenError;
 using application::teletext::TeletextPageKey;
 
+/// @brief The content type of an event stream.
 constexpr const char* stream_type = "text/event-stream";
 
+/// @brief The pattern of the path of the teletext of a channel.
 constexpr std::string_view channel_path = R"(/api/v1/channels/([^/]+)/teletext)";
+/// @brief The pattern of the label of a page: the magazine digit and two hexadecimal digits.
 constexpr std::string_view page_label = "([1-8][0-9a-fA-F]{2})";
 /// @brief The page number of the filler page, which no stream shows.
 constexpr std::uint8_t filler_page = 0xFF;
@@ -88,12 +91,14 @@ void write_refusal(application::Diagnostics& diagnostics, application::Diagnosti
 }
 
 /// @brief Refuses a page number that cannot exist.
+/// @param response The answer.
 void refuse_page(httplib::Response& response)
 {
     JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "teletext.page_unknown");
 }
 
 /// @brief Refuses a request that found no free seat.
+/// @param response The answer.
 void refuse_busy(httplib::Response& response)
 {
     JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "teletext.busy");
@@ -291,8 +296,11 @@ void TeletextRoutes::stream(httplib::Response& response, TeletextLease lease, Se
 {
     /// @brief Holds the session, the seat and the feed of an open stream, given up in reverse order.
     struct Held {
+        /// @brief The share of the session.
         TeletextLease lease;
+        /// @brief The seat of the stream.
         SeatLimit::Seat seat;
+        /// @brief The feed that writes the events.
         std::unique_ptr<TeletextFeed> feed;
     };
     const auto held = std::make_shared<Held>(Held{std::move(lease), std::move(seat), std::move(feed)});

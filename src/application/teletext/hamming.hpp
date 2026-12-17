@@ -50,8 +50,10 @@ public:
     }
 
 private:
+    /// @brief The mark of a byte that has two or more wrong bits.
     static constexpr std::uint8_t invalid = 0xFF;
 
+    /// @brief The data of each byte, or `invalid`.
     std::array<std::uint8_t, 256> decoding_{};
 };
 

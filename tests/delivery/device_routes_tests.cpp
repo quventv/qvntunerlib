@@ -1,23 +1,27 @@
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
-#include <httplib.h>
+#include <cstddef>
+#include <expected>
 #include <fstream>
-#include <nlohmann/json.hpp>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "application/silent_diagnostics.hpp"
-#include "application/unavailable_device_probe.hpp"
-#include "application/device_passport_documents.hpp"
-#include "delivery/device_routes.hpp"
-#include "device_passport_fixtures.hpp"
-#include "native_api_doubles.hpp"
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+
 #include "../support/eventually.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/device_passport_documents.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "application/unavailable_device_probe.hpp"
+#include "delivery/device_routes.hpp"
+#include "device_passport_fixtures.hpp"
+#include "native_api_doubles.hpp"
 #include "served_routes.hpp"
 
 using namespace qvn;
@@ -29,6 +33,8 @@ namespace {
 /// @brief Answers each probe from a script and records what it was asked.
 class ScriptedProbe final : public application::DeviceCapabilityProbe {
 public:
+    /// @inheritdoc
+    /// @exception std::runtime_error When `throws` is set.
     std::expected<application::DevicePassport, TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
     {
         ++calls;
@@ -40,16 +46,25 @@ public:
         return result;
     }
 
+    /// @brief The answer every probe gives.
     std::expected<application::DevicePassport, TunerError> result = testing::full_passport();
+    /// @brief Makes the probes throw.
     bool throws = false;
+    /// @brief How many probes were asked.
     mutable std::atomic<int> calls{0};
+    /// @brief How many probes entered the call.
     mutable std::atomic<int> inside{0};
+    /// @brief Whether the probes may go on; they wait while it is false.
     std::atomic<bool> released{true};
+    /// @brief The ordinal the last probe was asked for.
     mutable std::size_t last_ordinal = 99;
+    /// @brief The name of the device the last probe was asked about.
     mutable std::string last_name;
 };
 
 /// @brief Joins the text of every line a port recorded.
+/// @param diagnostics The port.
+/// @return The text, a line for each message.
 std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 {
     std::string text;
@@ -59,14 +74,19 @@ std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 
 /// @brief Holds a port that keeps its lines, and the inventory and the probe a group reads.
 struct Rig {
+    /// @brief Makes a rig of two devices.
     Rig()
     {
         devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
     }
 
+    /// @brief Keeps the lines the routes write.
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    /// @brief The inventory.
     testing::SettableDevices devices;
+    /// @brief The probe.
     ScriptedProbe probe;
+    /// @brief The routes under test.
     delivery::DeviceRoutes routes{devices, probe, diagnostics};
 };
 

@@ -25,7 +25,7 @@ std::string clock_line(const std::optional<qvntuner::ClockComparison>& compariso
     return std::format("The clock of this machine agrees with the broadcast time within two minutes ({} seconds apart).", comparison->skew.count());
 }
 
-/// @brief Writes an event as `start-stop title [genres] age`, in universal time.
+/// @brief Writes an event as `start-stop title [genres] age`, in the time zone of the machine.
 /// @param event The event.
 /// @return The line.
 std::string event_line(const qvntuner::GuideEvent& event)

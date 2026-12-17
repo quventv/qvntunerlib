@@ -14,7 +14,24 @@
 namespace qvn::application::teletext {
 
 /// @brief Names the eight colours of a teletext page.
-enum class TeletextColour : std::uint8_t { black, red, green, yellow, blue, magenta, cyan, white };
+enum class TeletextColour : std::uint8_t {
+    /// @brief Black.
+    black,
+    /// @brief Red.
+    red,
+    /// @brief Green.
+    green,
+    /// @brief Yellow.
+    yellow,
+    /// @brief Blue.
+    blue,
+    /// @brief Magenta.
+    magenta,
+    /// @brief Cyan.
+    cyan,
+    /// @brief White.
+    white,
+};
 
 /// @brief Names how a cell takes part in a double height character.
 enum class CellSize : std::uint8_t {
@@ -164,8 +181,11 @@ public:
     [[nodiscard]] friend bool operator==(const TeletextPage& left, const TeletextPage& right) noexcept = default;
 
 private:
+    /// @brief The header.
     TeletextPageHeader header_;
+    /// @brief The presentation time stamp of the header packet, if it had one.
     std::optional<std::uint64_t> pts_;
+    /// @brief The cells, row by row.
     std::array<TeletextCell, rows * columns> cells_{};
 };
 

@@ -270,6 +270,7 @@ std::uint32_t ValueCodes::of(qvntuner::ComponentKind kind) const noexcept
     }
     std::unreachable();
 }
+
 std::optional<qvntuner::ComponentKind> ValueCodes::component_kind(std::uint32_t code) const noexcept
 {
     for (std::size_t index = 0; index < qvntuner::component_kind_count; ++index) {
@@ -278,4 +279,5 @@ std::optional<qvntuner::ComponentKind> ValueCodes::component_kind(std::uint32_t 
     }
     return std::nullopt;
 }
+
 } // namespace qvn::cabi

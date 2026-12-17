@@ -13,7 +13,7 @@
 
 namespace {
 
-/// @brief Checks the text of a CRID the reader gave.
+/// @brief Stops the run when the text of a CRID the reader gave is not one.
 /// @param crid The CRID.
 void check(const std::string& crid)
 {
@@ -24,6 +24,10 @@ void check(const std::string& crid)
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     qvn::application::SilentDiagnostics diagnostics;

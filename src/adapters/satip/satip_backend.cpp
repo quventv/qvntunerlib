@@ -11,7 +11,8 @@ class SatIpInventory final : public application::DeviceInventory {
 public:
     explicit SatIpInventory(application::BackendRequest request) : request_(std::move(request)) {}
 
-    std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
+    /// @inheritdoc
+    [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         SatIpSession session(request_.source, 0, request_.lock_wait, *request_.diagnostics);
         std::vector<application::TunerDevice> devices;

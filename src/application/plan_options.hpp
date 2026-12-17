@@ -37,12 +37,18 @@ public:
     [[nodiscard]] std::vector<std::string_view> unread() const;
 
 private:
+    /// @brief One option of the line.
     struct Option {
+        /// @brief The key.
         std::string_view key;
+        /// @brief The text.
         std::string_view text;
+        /// @brief Whether a kind has taken it.
         bool read;
     };
 
+    /// @brief Holds options already checked.
+    /// @param options The options, in line order.
     explicit PlanOptions(std::vector<Option> options) noexcept : options_(std::move(options)) {}
 
     std::vector<Option> options_;

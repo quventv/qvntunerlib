@@ -1,3 +1,13 @@
+<#
+.SYNOPSIS
+Proves the contracts of the Windows builder and of the Windows package wrapper over stand-ins.
+.PARAMETER Source
+The folder of the builder scripts.
+.PARAMETER Fixture
+The folder the stand-ins are made in.
+.OUTPUTS
+The number of checks that passed.
+#>
 param([Parameter(Mandatory)] [string] $Source, [Parameter(Mandatory)] [string] $Fixture)
 $ErrorActionPreference = 'Stop'
 $checks = 0

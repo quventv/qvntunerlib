@@ -24,33 +24,55 @@ namespace {
 /// @brief A plan of carrier groups given as they are.
 class FixedPlan final : public application::CarrierPlan {
 public:
+    /// @brief Makes the plan.
+    /// @param groups The groups.
     explicit FixedPlan(std::vector<CarrierAlternatives> groups) : groups_(std::move(groups)) {}
+
+    /// @inheritdoc
     [[nodiscard]] std::vector<CarrierAlternatives> groups() const override { return groups_; }
 
 private:
+    /// @brief The groups.
     std::vector<CarrierAlternatives> groups_;
 };
 
+/// @brief Makes a frequency.
+/// @param hertz The frequency in hertz.
+/// @return The frequency.
 domain::Frequency frequency(std::uint64_t hertz)
 {
     return domain::Frequency::from_hertz(hertz).value();
 }
 
+/// @brief Makes a terrestrial multiplex.
+/// @param generation The generation.
+/// @return The multiplex.
 std::shared_ptr<const domain::Multiplex> terrestrial(domain::TerrestrialGeneration generation)
 {
     return std::make_shared<domain::TerrestrialMultiplex>(frequency(474'000'000), 8'000'000u, std::nullopt, generation);
 }
 
+/// @brief Makes a plan of one terrestrial carrier.
+/// @return The plan.
 FixedPlan terrestrial_plan()
 {
     return FixedPlan({CarrierAlternatives(terrestrial(domain::TerrestrialGeneration::first))});
 }
 
+/// @brief Makes a device.
+/// @param name The name.
+/// @param systems The systems it lists.
+/// @return The device.
 TunerDevice device(std::string name, std::vector<std::string> systems)
 {
     return TunerDevice{std::move(name), {}, std::move(systems)};
 }
 
+/// @brief Chooses a device that must be chosen.
+/// @param devices The devices.
+/// @param needed The systems the plan needs.
+/// @param quirks The quirks, or null.
+/// @return The position of the device chosen.
 std::size_t chosen_of(const std::vector<TunerDevice>& devices, const std::vector<DeliverySystem>& needed, const DeviceQuirkTable* quirks = nullptr)
 {
     const auto chosen = DeviceSelection().choose(devices, needed, quirks);

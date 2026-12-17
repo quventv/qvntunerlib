@@ -38,12 +38,17 @@ public:
     }
 
 private:
+    /// @brief Publishes the event of a lease.
+    /// @param change What happened to the lease.
+    /// @param lease The lease.
     void publish(qvntuner::LeaseChange change, const application::RecordingLease& lease) noexcept
     {
         bus_.publish(qvntuner::Event{0, qvntuner::LeaseEvent{change, lease.channel, lease.tuner}});
     }
 
+    /// @brief Where the lease events go.
     SessionEventBus& bus_;
+    /// @brief Keeps the failures of the tuners.
     application::DeviceDirectory& directory_;
 };
 

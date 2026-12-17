@@ -1,23 +1,31 @@
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
 
-#include "scratch_path.hpp"
+#include "../support/present.hpp"
 #include "application/multiplex_key.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "scratch_path.hpp"
 
 #if defined(__linux__)
 #include <unistd.h>
@@ -28,40 +36,181 @@ namespace {
 using namespace qvn;
 namespace fs = std::filesystem;
 
+/// @brief A store over a folder of its own, a log it keeps and the file it writes.
 class SnapshotFixture final {
 public:
+    /// @brief Makes the folder and opens the store.
     SnapshotFixture() : directory(qvn::testing::ScratchPath("qvn-lineup").path()),
         logger(std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages))), store(directory, logger)
     {
         if (!fs::create_directory(directory)) { throw std::runtime_error("cannot create snapshot fixture directory"); }
     }
+    /// @brief Removes the folder.
     ~SnapshotFixture()
     {
         std::error_code ignored;
         fs::permissions(directory, fs::perms::owner_all, fs::perm_options::add, ignored);
         fs::remove_all(directory, ignored);
     }
+    /// @brief Gets the snapshot file.
+    /// @return The path.
     [[nodiscard]] fs::path file() const { return directory / "lineup.json"; }
+    /// @brief Writes the snapshot file.
+    /// @param text The bytes.
     void write(std::string_view text) const { std::ofstream(file(), std::ios::binary) << text; }
+    /// @brief Reads the snapshot file.
+    /// @return The bytes.
     [[nodiscard]] std::string bytes() const
     {
         std::ifstream input(file(), std::ios::binary);
         return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     }
+    /// @brief The folder.
     fs::path directory;
+    /// @brief The lines the logger wrote.
     std::ostringstream messages;
+    /// @brief The logger of the store.
     std::shared_ptr<spdlog::logger> logger;
+    /// @brief The store.
     host::FileLineupPersistence store;
 };
 
+/// @brief Makes a channel.
+/// @param service The service identifier.
+/// @param number The assigned number.
+/// @param carrier The carrier.
+/// @return The channel.
 application::Channel channel(std::uint16_t service, std::uint32_t number, std::shared_ptr<const domain::Multiplex> carrier)
 {
     return {{application::ScannedService{12, 34, domain::ServiceId(service), domain::Lcn::from(1).value(), "Canale \xC3\xA8 " + std::to_string(service)}, number}, std::move(carrier)};
 }
 
+/// @brief Makes a terrestrial carrier.
+/// @return The carrier.
 std::shared_ptr<const domain::Multiplex> terrestrial()
 {
     return std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546'000'000).value(), 8'000'000, std::nullopt);
+}
+
+/// @brief The carrier of the reference entry.
+constexpr std::string_view terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
+
+/// @brief Writes the entry the hostile cases start from.
+/// @return The entry.
+std::string valid_entry()
+{
+    return std::string(R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)") + std::string(terrestrial_carrier) + "}";
+}
+
+/// @brief Wraps entries in a snapshot of the current version.
+/// @param entries The comma-separated entries.
+/// @return The snapshot.
+std::string snapshot_of(std::string_view entries)
+{
+    return R"({"version":2,"scanGeneration":3,"channels":[)" + std::string(entries) + "]}";
+}
+
+/// @brief Replaces the single occurrence of one field of the valid entry.
+/// @param field The exact text to replace.
+/// @param replacement The text written in its place.
+/// @return The altered entry.
+std::string altered(std::string_view field, std::string_view replacement)
+{
+    std::string entry = valid_entry();
+    const auto at = entry.find(field);
+    REQUIRE(at != std::string::npos);
+    REQUIRE(entry.find(field, at + 1) == std::string::npos);
+    entry.replace(at, field.size(), replacement);
+    return entry;
+}
+
+/// @brief Writes distinct valid channels on one carrier.
+/// @param count The number of channels.
+/// @return The comma-separated entries.
+std::string numbered_entries(std::size_t count)
+{
+    std::string entries;
+    for (std::size_t at = 1; at <= count; ++at) {
+        if (at != 1) { entries += ','; }
+        entries += R"({"number":)" + std::to_string(at) + R"(,"network":12,"transport":34,"service":)" + std::to_string(at)
+            + R"(,"lcn":null,"name":"A","carrier":{"delivery":"atsc","frequency":546000000}})";
+    }
+    return entries;
+}
+
+/// @brief Gives a service every kind of component and every optional fact.
+/// @return The channel.
+application::Channel described_channel()
+{
+    using namespace domain;
+    auto described = channel(1, 1, terrestrial());
+    auto& details = described.numbered.service.details;
+    details.service_type = 0x19;
+    details.kind = ServiceKind::television;
+    details.provider = "Rai";
+    details.scrambled = false;
+    details.high_definition = true;
+    auto& components = details.components.emplace();
+    components.push_back(std::make_shared<const VideoComponent>(256, VideoCodec::h264));
+    components.push_back(std::make_shared<const AudioComponent>(257, AudioCodec::aac, "ita", AudioPurpose::visual_commentary));
+    components.push_back(std::make_shared<const SubtitleComponent>(258, "fra", SubtitleStyle::hard_of_hearing, 4, 5));
+    components.push_back(std::make_shared<const TeletextComponent>(259, "deu", TeletextPurpose::subtitles, 777));
+    components.push_back(std::make_shared<const DataComponent>(260, 11));
+    return described;
+}
+
+/// @brief Names a component in one line.
+class ComponentLine final : public domain::ServiceComponentVisitor<std::string> {
+public:
+    /// @inheritdoc
+    std::string visit(const domain::VideoComponent& component) override { return "video " + n(component.pid()) + " " + n(static_cast<int>(component.codec())); }
+    /// @inheritdoc
+    std::string visit(const domain::AudioComponent& component) override
+    {
+        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose()));
+    }
+    /// @inheritdoc
+    std::string visit(const domain::SubtitleComponent& component) override
+    {
+        return "subtitle " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.style())) + " " +
+            n(component.composition_page()) + " " + n(component.ancillary_page());
+    }
+    /// @inheritdoc
+    std::string visit(const domain::TeletextComponent& component) override
+    {
+        return "teletext " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
+    }
+    /// @inheritdoc
+    std::string visit(const domain::DataComponent& component) override { return "data " + n(component.pid()) + " " + n(component.stream_type()); }
+
+private:
+    /// @brief Writes a number.
+    /// @param value The number.
+    /// @return Its digits.
+    static std::string n(int value) { return std::to_string(value); }
+};
+
+/// @brief Names every component of a service, one line each.
+/// @param details The details.
+/// @return The lines.
+std::vector<std::string> lines_of(const domain::ServiceDetails& details)
+{
+    std::vector<std::string> lines;
+    ComponentLine visitor;
+    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { lines.push_back(component->accept(visitor)); }
+    return lines;
+}
+
+/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
+/// @return The limits.
+host::LineupSnapshotLimits small_limits()
+{
+    host::LineupSnapshotLimits limits;
+    limits.bytes = std::size_t{1024} * 1024;
+    limits.channels = 3;
+    limits.name = 16;
+    limits.components = 2;
+    return limits;
 }
 
 } // namespace
@@ -325,51 +474,6 @@ TEST_CASE("A failed writer callback does not terminate a save or reserve an unpu
     CHECK(fixture.store.generation() == 1);
 }
 
-namespace {
-
-constexpr std::string_view terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
-
-/// @brief Writes the entry the hostile cases start from.
-std::string valid_entry()
-{
-    return std::string(R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)") + std::string(terrestrial_carrier) + "}";
-}
-
-std::string snapshot_of(std::string_view entries)
-{
-    return R"({"version":2,"scanGeneration":3,"channels":[)" + std::string(entries) + "]}";
-}
-
-/// @brief Replaces the single occurrence of one field of the valid entry.
-/// @param field The exact text to replace.
-/// @param replacement The text written in its place.
-/// @return The altered entry.
-std::string altered(std::string_view field, std::string_view replacement)
-{
-    std::string entry = valid_entry();
-    const auto at = entry.find(field);
-    REQUIRE(at != std::string::npos);
-    REQUIRE(entry.find(field, at + 1) == std::string::npos);
-    entry.replace(at, field.size(), replacement);
-    return entry;
-}
-
-/// @brief Writes distinct valid channels on one carrier.
-/// @param count The number of channels.
-/// @return The comma-separated entries.
-std::string numbered_entries(std::size_t count)
-{
-    std::string entries;
-    for (std::size_t at = 1; at <= count; ++at) {
-        if (at != 1) { entries += ','; }
-        entries += R"({"number":)" + std::to_string(at) + R"(,"network":12,"transport":34,"service":)" + std::to_string(at)
-            + R"(,"lcn":null,"name":"A","carrier":{"delivery":"atsc","frequency":546000000}})";
-    }
-    return entries;
-}
-
-} // namespace
-
 TEST_CASE("One field outside its contract refuses the whole snapshot and keeps it aside", "[host][persistence][hostile]")
 {
     SnapshotFixture fixture;
@@ -455,61 +559,6 @@ TEST_CASE("A line-up that would not restore is refused before it replaces the sn
     CHECK(fixture.messages.str().empty());
 }
 
-namespace {
-
-/// @brief Gives a service every kind of component and every optional fact.
-application::Channel described_channel()
-{
-    using namespace domain;
-    auto described = channel(1, 1, terrestrial());
-    auto& details = described.numbered.service.details;
-    details.service_type = 0x19;
-    details.kind = ServiceKind::television;
-    details.provider = "Rai";
-    details.scrambled = false;
-    details.high_definition = true;
-    auto& components = details.components.emplace();
-    components.push_back(std::make_shared<const VideoComponent>(256, VideoCodec::h264));
-    components.push_back(std::make_shared<const AudioComponent>(257, AudioCodec::aac, "ita", AudioPurpose::visual_commentary));
-    components.push_back(std::make_shared<const SubtitleComponent>(258, "fra", SubtitleStyle::hard_of_hearing, 4, 5));
-    components.push_back(std::make_shared<const TeletextComponent>(259, "deu", TeletextPurpose::subtitles, 777));
-    components.push_back(std::make_shared<const DataComponent>(260, 11));
-    return described;
-}
-
-/// @brief Names a component in one line.
-class ComponentLine final : public domain::ServiceComponentVisitor<std::string> {
-public:
-    std::string visit(const domain::VideoComponent& component) override { return "video " + n(component.pid()) + " " + n(static_cast<int>(component.codec())); }
-    std::string visit(const domain::AudioComponent& component) override
-    {
-        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose()));
-    }
-    std::string visit(const domain::SubtitleComponent& component) override
-    {
-        return "subtitle " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.style())) + " " +
-            n(component.composition_page()) + " " + n(component.ancillary_page());
-    }
-    std::string visit(const domain::TeletextComponent& component) override
-    {
-        return "teletext " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
-    }
-    std::string visit(const domain::DataComponent& component) override { return "data " + n(component.pid()) + " " + n(component.stream_type()); }
-
-private:
-    static std::string n(int value) { return std::to_string(value); }
-};
-
-std::vector<std::string> lines_of(const domain::ServiceDetails& details)
-{
-    std::vector<std::string> lines;
-    ComponentLine visitor;
-    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { lines.push_back(component->accept(visitor)); }
-    return lines;
-}
-
-} // namespace
-
 TEST_CASE("The kind, provider, flags and every stream of a service survive a restart", "[host][persistence][details]")
 {
     SnapshotFixture fixture;
@@ -587,8 +636,11 @@ TEST_CASE("A version three snapshot with one description field outside its contr
     REQUIRE(source.store.save(std::vector{described_channel()}).has_value());
     const auto valid = source.bytes();
     REQUIRE(valid.find("\"version\":3") != std::string::npos);
+    /// @brief A change of the text of a valid snapshot.
     struct Spoil {
+        /// @brief The text to replace.
         const char* from;
+        /// @brief The text it becomes.
         const char* to;
     };
     const Spoil spoils[]{
@@ -689,6 +741,7 @@ TEST_CASE("A description with an absent component is refused before it replaces 
     CHECK_FALSE(fixture.store.save(std::vector{broken}).has_value());
     CHECK_FALSE(fs::exists(fixture.file()));
 }
+
 TEST_CASE("A channel name of the longest length restores and one byte more refuses the snapshot whole", "[host][persistence][bounds]")
 {
     constexpr std::size_t longest = 4096;
@@ -713,20 +766,6 @@ TEST_CASE("A line-up of more channels than the bound is refused before it is wri
     CHECK_FALSE(fixture.store.save(channels).has_value());
     CHECK_FALSE(fs::exists(fixture.file()));
 }
-namespace {
-
-/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
-host::LineupSnapshotLimits small_limits()
-{
-    host::LineupSnapshotLimits limits;
-    limits.bytes = std::size_t{1024} * 1024;
-    limits.channels = 3;
-    limits.name = 16;
-    limits.components = 2;
-    return limits;
-}
-
-} // namespace
 
 TEST_CASE("The limits of the line-up store are the ones its documentation states", "[host][persistence][bounds]")
 {
@@ -796,6 +835,7 @@ TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more
     CHECK_FALSE(refuses.save(channels).has_value());
     CHECK(refuses.load().empty());
 }
+
 TEST_CASE("A service name that is not UTF-8 does not refuse the save", "[host][persistence]")
 {
     SnapshotFixture fixture;

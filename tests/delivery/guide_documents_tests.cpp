@@ -13,9 +13,12 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The instant the events start at.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Writes the document of one channel whose event on the air holds the given details.
+/// @param details The details of the event.
+/// @return The document.
 nlohmann::json now_with(domain::EventDetails details)
 {
     application::GuideEvent held{1, 2, domain::ServiceId(3), 4, noon, 1h, "Title", "Short"};

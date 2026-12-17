@@ -36,15 +36,21 @@ enum class LetterCodeError {
 
 /// @brief The alphabet of a code that is always present: three capital letters.
 struct UpperLetters {
+    /// @brief The first letter of the alphabet.
     static constexpr char first = 'A';
+    /// @brief The last letter of the alphabet.
     static constexpr char last = 'Z';
+    /// @brief Whether the code may be absent.
     static constexpr bool may_be_empty = false;
 };
 
 /// @brief The alphabet of a code that may be absent: three lower case letters, or none.
 struct LowerLetters {
+    /// @brief The first letter of the alphabet.
     static constexpr char first = 'a';
+    /// @brief The last letter of the alphabet.
     static constexpr char last = 'z';
+    /// @brief Whether the code may be absent.
     static constexpr bool may_be_empty = true;
 };
 
@@ -113,6 +119,7 @@ public:
     [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
 
     /// @brief Compares two codes by their letters.
+    /// @return `true` if both hold the same letters; otherwise, `false`.
     [[nodiscard]] friend constexpr bool operator==(const ThreeLetterCode&, const ThreeLetterCode&) noexcept = default;
 
     /// @brief Compares a code with a text.
@@ -122,14 +129,19 @@ public:
     [[nodiscard]] friend constexpr bool operator==(const ThreeLetterCode& code, const char* text) noexcept { return code.view() == text; }
 
 private:
+    /// @brief Marks a constructor that takes text already checked.
     struct Checked {};
 
+    /// @brief Holds letters already checked.
+    /// @param text The letters, or none.
     constexpr ThreeLetterCode(Checked, std::string_view text) noexcept : size_(static_cast<std::uint8_t>(text.size()))
     {
         std::ranges::copy(text, letters_.begin());
     }
 
+    /// @brief The letters.
     std::array<char, length> letters_{};
+    /// @brief How many letters the code holds: three, or none for an absent code.
     std::uint8_t size_ = 0;
 };
 

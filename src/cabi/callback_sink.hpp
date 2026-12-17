@@ -23,6 +23,7 @@ public:
     [[nodiscard]] qvntuner::EventKinds kinds() const noexcept;
 
 private:
+    /// @brief The functions of the caller, copied.
     qvn_event_callbacks callbacks_{};
 };
 

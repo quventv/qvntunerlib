@@ -2,10 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "refusal.hpp"
-
 #include "domain/plp.hpp"
 #include "domain/value_error.hpp"
+#include "refusal.hpp"
 
 using qvn::domain::Plp;
 using qvn::domain::ValueError;

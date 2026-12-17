@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
-#include "../support/device_passport_fixtures.hpp"
 #include <catch2/catch_test_macros.hpp>
-#include <memory>
 
+#include "../support/device_passport_fixtures.hpp"
 #include "adapters/simulated/simulated_air.hpp"
 #include "adapters/simulated/simulated_backend.hpp"
 #include "domain/multiplex.hpp"
@@ -47,15 +48,23 @@ namespace qvn::testing {
 
 /// @brief An air made for a case, with two holders to tune it as.
 struct Bench {
+    /// @brief The air.
     std::shared_ptr<adapters::SimulatedAir> air;
+    /// @brief The first holder.
     adapters::HolderId alone;
+    /// @brief The second holder.
     adapters::HolderId another;
 
     /// @brief Gets the air.
+    /// @return The air.
     [[nodiscard]] adapters::SimulatedAir* operator->() const noexcept { return air.get(); }
 };
 
 /// @brief Makes the air of a case and asserts that it could be made.
+/// @param devices The passports of the devices.
+/// @param carriers The carriers on the air.
+/// @param rules The rules of the bench.
+/// @return The air and two holders.
 [[nodiscard]] inline Bench air_of(std::vector<application::DevicePassport> devices, std::vector<adapters::SimulatedCarrier> carriers,
     adapters::SimulatedRules rules = {})
 {
@@ -66,6 +75,10 @@ struct Bench {
 }
 
 /// @brief Makes the backend of a case and asserts that it could be made.
+/// @param devices The passports of the devices.
+/// @param carriers The carriers on the air.
+/// @param rules The rules of the bench.
+/// @return The backend.
 [[nodiscard]] inline std::unique_ptr<adapters::SimulatedBackend> backend_of(std::vector<application::DevicePassport> devices,
     std::vector<adapters::SimulatedCarrier> carriers, adapters::SimulatedRules rules = {})
 {

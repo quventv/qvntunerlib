@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
-#include <string>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,21 +20,32 @@ using adapters::ServiceDetailsWire;
 
 namespace {
 
+/// @brief A component of a service.
 using Component = std::shared_ptr<const domain::ServiceComponent>;
 
 /// @brief Writes a service and keeps a copy of the structure and its components while the receiver runs.
 struct Written {
+    /// @brief The structure the bridge sends.
     qvn_td_service_details wire{};
+    /// @brief The components the structure points to.
     std::vector<qvn_td_component> components;
+    /// @brief The text the provider points to.
     std::string provider;
+    /// @brief The texts the languages point to.
     std::vector<std::string> languages;
 };
 
+/// @brief Wraps details in a service.
+/// @param details The details.
+/// @return The service.
 [[nodiscard]] application::ScannedService service_of(domain::ServiceDetails details)
 {
     return {1, 2, domain::ServiceId(3), std::nullopt, "name", std::nullopt, std::move(details)};
 }
 
+/// @brief Writes a service and keeps a copy of what it sends.
+/// @param service The service.
+/// @return The copy.
 [[nodiscard]] Written write(const application::ScannedService& service)
 {
     Written written;
@@ -57,6 +68,7 @@ struct Written {
 }
 
 /// @brief Gives every kind of component and every codec, purpose and style once.
+/// @return The details.
 [[nodiscard]] domain::ServiceDetails everything()
 {
     using namespace domain;
@@ -174,8 +186,11 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
 {
     const auto good = write(service_of(everything()));
     REQUIRE(ServiceDetailsWire().read(good.wire));
+    /// @brief A way to leave the contract.
     struct Case {
+        /// @brief What the structure gets wrong.
         const char* what;
+        /// @brief Spoils the structure.
         void (*spoil)(Written&);
     };
     const Case cases[]{
@@ -214,8 +229,11 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
 TEST_CASE("A refused description says why, and every reason has a name", "[tsduck][wire]")
 {
     using adapters::ServiceWireRefusal;
+    /// @brief A way to leave the contract and the reason it is refused for.
     struct Case {
+        /// @brief The reason.
         ServiceWireRefusal why;
+        /// @brief Spoils the structure.
         void (*spoil)(Written&);
     };
     const Case cases[]{
@@ -242,10 +260,14 @@ TEST_CASE("A refused description says why, and every reason has a name", "[tsduc
     }
     CHECK(names.size() == 7);
 }
+
 TEST_CASE("A field a kind of component does not use must arrive as zero", "[tsduck][wire]")
 {
+    /// @brief A field that a kind of component does not use.
     struct Case {
+        /// @brief The kind of component.
         std::uint8_t kind;
+        /// @brief Sets the field.
         void (*spoil)(qvn_td_component&);
     };
     const Case cases[]{
@@ -266,6 +288,7 @@ TEST_CASE("A field a kind of component does not use must arrive as zero", "[tsdu
         CHECK_FALSE(ServiceDetailsWire().read(spoiled.wire).has_value());
     }
 }
+
 TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
 {
     domain::ServiceDetails details;

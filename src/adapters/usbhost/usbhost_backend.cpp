@@ -11,12 +11,17 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief The site the lines of the backend name.
 constexpr std::string_view site = "usbhost.backend";
 
+/// @brief Lists the device the bridge serves.
 class UsbHostInventory final : public application::DeviceInventory {
 public:
+    /// @brief Makes the inventory.
+    /// @param request The bridge path and the port of the diagnostics.
     explicit UsbHostInventory(application::BackendRequest request) : request_(std::move(request)) {}
 
+    /// @inheritdoc
     std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         UsbHostSession session(request_.source, 0, request_.lock_wait, *request_.diagnostics);

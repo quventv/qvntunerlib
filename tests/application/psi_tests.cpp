@@ -171,8 +171,13 @@ TEST_CASE("A private stream is coded by the first descriptor the table lists, wh
 
 namespace {
 
+/// @brief A transport packet.
 using Packet = std::array<std::uint8_t, qvn::domain::transport_packet_size>;
 
+/// @brief Makes a packet that starts a section on the identifier 0x0011.
+/// @param counter The continuity counter.
+/// @param section The section.
+/// @return The packet.
 Packet packet_of(std::uint8_t counter, std::span<const std::uint8_t> section)
 {
     Packet packet;
@@ -186,6 +191,9 @@ Packet packet_of(std::uint8_t counter, std::span<const std::uint8_t> section)
     return packet;
 }
 
+/// @brief Makes a whole section with its checksum.
+/// @param table The identifier of the table.
+/// @return The section.
 std::vector<std::uint8_t> whole_section(std::uint8_t table)
 {
     std::vector<std::uint8_t> section{table, 0xB0, 0x09, 0x00, 0x01, 0xC1, 0x00, 0x00};

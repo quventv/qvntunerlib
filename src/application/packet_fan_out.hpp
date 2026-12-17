@@ -73,12 +73,17 @@ public:
     private:
         friend class PacketFanOut;
 
+        /// @brief Guards every other member.
         std::mutex mutex_;
+        /// @brief Wakes a read that waits when bytes arrive or the stream ends.
         std::condition_variable arrived_;
-        // Reads blocked in a wait, guarded by `mutex_`.
+        /// @brief The reads blocked in a wait.
         unsigned waiting_ = 0;
+        /// @brief The bytes not taken yet.
         std::vector<std::uint8_t> pending_;
+        /// @brief Whether the reader fell behind and was cut off.
         bool cut_off_ = false;
+        /// @brief Whether the source ended or the reader was interrupted.
         bool ended_ = false;
     };
 
@@ -116,10 +121,15 @@ public:
     [[nodiscard]] std::size_t waiting() const;
 
 private:
+    /// @brief The bytes a reader may leave unread.
     std::size_t reader_capacity_;
+    /// @brief Guards the readers and the counts.
     mutable std::mutex mutex_;
+    /// @brief The readers, which the fan-out does not keep alive.
     std::vector<std::weak_ptr<Reader>> readers_;
+    /// @brief Whether the source ended.
     bool closed_ = false;
+    /// @brief What was published.
     StreamCounters counters_;
 };
 

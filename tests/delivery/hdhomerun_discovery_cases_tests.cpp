@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -12,12 +13,17 @@ using qvn::delivery::HdHomeRunDiscovery;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/hdhomerunDiscoveryCases.json");
     return nlohmann::json::parse(file);
 }
 
+/// @brief Reads bytes from hexadecimal text.
+/// @param hex The text, two digits for each byte.
+/// @return The bytes.
 std::vector<std::uint8_t> bytes_of(const std::string& hex)
 {
     std::vector<std::uint8_t> bytes;
@@ -27,6 +33,10 @@ std::vector<std::uint8_t> bytes_of(const std::string& hex)
     return bytes;
 }
 
+/// @brief Reads a device identifier from a case.
+/// @param entry The case.
+/// @param name The member that holds the identifier in hexadecimal.
+/// @return The identifier.
 std::uint32_t id_of(const nlohmann::json& entry, const char* name)
 {
     return static_cast<std::uint32_t>(std::stoul(entry.at(name).get<std::string>(), nullptr, 16));

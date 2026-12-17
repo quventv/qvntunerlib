@@ -1,6 +1,4 @@
 /// @file Fuzzes event sections with valid checksums.
-#include "../support/recording_diagnostics.hpp"
-#include "../support/recording_telemetry.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -8,6 +6,8 @@
 #include <memory>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "application/guide_assembler.hpp"
 #include "application/network_clock.hpp"
@@ -16,6 +16,10 @@
 #include "tsSection.h"
 #include "tsTSPacket.h"
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     const std::size_t payload = std::min<std::size_t>(size, 4000);

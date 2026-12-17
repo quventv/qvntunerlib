@@ -94,9 +94,13 @@ protected:
     }
 
 private:
+    /// @brief Guards the lines.
     mutable std::mutex mutex_;
+    /// @brief The lines written.
     std::vector<Line> lines_;
+    /// @brief How many lines could not be kept.
     std::atomic<std::size_t> dropped_{0};
+    /// @brief The lowest level taken.
     std::atomic<application::DiagnosticLevel> lowest_{application::DiagnosticLevel::trace};
 };
 

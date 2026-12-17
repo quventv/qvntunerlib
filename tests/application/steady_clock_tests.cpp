@@ -1,9 +1,10 @@
 #include <atomic>
-#include <stop_token>
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <stop_token>
 #include <thread>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/manual_steady_clock.hpp"
 #include "../support/simulated_steady_clock.hpp"
@@ -85,6 +86,7 @@ TEST_CASE("Readers of the manual clock never see it go back while another thread
 
     CHECK_FALSE(went_back.load());
 }
+
 TEST_CASE("The system clock pauses for about the step and ends the pause at once on a stop", "[clock][steady]")
 {
     const SystemSteadyClock clock;

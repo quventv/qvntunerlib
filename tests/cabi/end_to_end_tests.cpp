@@ -13,6 +13,7 @@ using qvn::cabi::testing::OpenerSource;
 
 namespace {
 
+/// @brief Owns a catalog and destroys it.
 using CatalogHandle = std::unique_ptr<qvn_catalog, decltype(&qvn_catalog_destroy)>;
 
 /// @brief Makes a catalogue with one backend over a simulated air that carries one service at 546 MHz.

@@ -74,8 +74,10 @@ public:
     TsFileReception(std::filesystem::path recording, const application::ReceptionParts& parts,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::MultiplexStream> stream(std::size_t tuner, application::PacketFanOut& packets) override;
 
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId service) override;
 
 private:
@@ -87,6 +89,7 @@ private:
 /// @brief Lists the one tuner a recording stands for.
 class TsFileInventory final : public application::DeviceInventory {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         return std::vector<application::TunerDevice>{{"Emulated tuner", "recording", {}}};

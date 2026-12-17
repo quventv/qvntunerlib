@@ -1,17 +1,18 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
-#include <catch2/generators/catch_generators_range.hpp>
 #include <format>
-#include <set>
 #include <initializer_list>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+
 #include "../support/device_passport_fixtures.hpp"
-#include "application/device_quirks.hpp"
 #include "../support/present.hpp"
+#include "application/device_quirks.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -21,25 +22,36 @@ namespace {
 /// @brief Answers each probe with a passport it was given and counts the calls.
 class FixedProbe final : public DeviceCapabilityProbe {
 public:
+    /// @brief Makes the probe.
+    /// @param answer What every probe answers.
     explicit FixedProbe(std::expected<DevicePassport, TunerError> answer) : answer_(std::move(answer)) {}
 
+    /// @inheritdoc
     std::expected<DevicePassport, TunerError> probe(const TunerDevice&, std::size_t) const override
     {
         ++calls;
         return answer_;
     }
 
+    /// @brief The probes made.
     mutable int calls = 0;
 
 private:
+    /// @brief What every probe answers.
     std::expected<DevicePassport, TunerError> answer_;
 };
 
+/// @brief Makes a device of a vendor and a product.
+/// @param vendor The vendor identifier, or none.
+/// @param product The product identifier, or none.
+/// @return The device.
 TunerDevice device(std::optional<std::uint16_t> vendor, std::optional<std::uint16_t> product)
 {
     return TunerDevice{"Tuner", "", {}, vendor, product};
 }
 
+/// @brief Makes a passport that names three systems.
+/// @return The passport.
 DevicePassport with_systems()
 {
     auto passport = testing::bare_passport();
@@ -50,6 +62,8 @@ DevicePassport with_systems()
 }
 
 /// @brief Makes a table of the quirks given.
+/// @param quirks The quirks.
+/// @return The table.
 DeviceQuirkTable table_of(std::initializer_list<DeviceQuirk> quirks)
 {
     DeviceQuirkTable table;
@@ -57,6 +71,9 @@ DeviceQuirkTable table_of(std::initializer_list<DeviceQuirk> quirks)
     return table;
 }
 
+/// @brief Lists the systems of a passport.
+/// @param passport The passport.
+/// @return The systems, in order.
 std::vector<DeliverySystem> names_of(const DevicePassport& passport)
 {
     std::vector<DeliverySystem> names;
@@ -153,6 +170,7 @@ TEST_CASE("A table refuses a second quirk for a device and stays as it was", "[q
     CHECK(table.add({0x2040, 0x8269, {}}).has_value());
     CHECK(table.size() == 2);
 }
+
 TEST_CASE("A device with no identifier has no quirk", "[quirks]")
 {
     const auto table = table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}});
@@ -227,6 +245,9 @@ TEST_CASE("A refusal of the inner probe is passed on and the table is not consul
 
 namespace {
 
+/// @brief Writes a table of lines, each naming a different device.
+/// @param count The number of lines.
+/// @return The text.
 std::string lines_of_devices(std::size_t count)
 {
     std::string text;

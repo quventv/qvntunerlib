@@ -14,6 +14,9 @@
 namespace qvn::application {
 namespace {
 
+/// @brief Makes a group of one candidate of each carrier.
+/// @param carriers The carriers, in the order they are asked.
+/// @return The groups, in the same order.
 std::vector<CarrierAlternatives> singleton_groups(std::vector<std::shared_ptr<const domain::Multiplex>> carriers)
 {
     std::vector<CarrierAlternatives> groups;
@@ -25,9 +28,14 @@ std::vector<CarrierAlternatives> singleton_groups(std::vector<std::shared_ptr<co
 /// @brief Fences scan observations by the active generation and tuner lease.
 class GenerationSignalObserver final : public ScanSignalObserver {
 public:
+    /// @brief Makes an observer that publishes while the scan holds the tuner.
+    /// @param publication Where the readings go; it outlives the observer.
+    /// @param lease The tuner of the scan; it outlives the observer.
+    /// @param stop Ends the scan.
     GenerationSignalObserver(SignalBoard::ScanPublication& publication, const Lease<ScanClaim>& lease, std::stop_token stop)
         : publication_(publication), lease_(lease), stop_(std::move(stop)) {}
 
+    /// @inheritdoc
     void observed(const domain::Multiplex&, const SignalReading& reading) noexcept override
     {
         if (!stop_.stop_requested() && !lease_.revoked()) {
@@ -36,8 +44,11 @@ public:
     }
 
 private:
+    /// @brief Where the readings go.
     SignalBoard::ScanPublication& publication_;
+    /// @brief The tuner of the scan, whose revocation ends the publication.
     const Lease<ScanClaim>& lease_;
+    /// @brief Ends the scan.
     std::stop_token stop_;
 };
 

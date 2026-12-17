@@ -64,9 +64,13 @@ class ServiceDetailsWire final {
 public:
     /// @brief Names the service a description belongs to and what it says.
     struct Described {
+        /// @brief The original network of the service.
         std::uint16_t network;
+        /// @brief The transport stream of the service.
         std::uint16_t transport;
+        /// @brief The service.
         std::uint16_t service;
+        /// @brief What the description said.
         domain::ServiceDetails details;
     };
 
@@ -153,6 +157,9 @@ private:
         return std::nullopt;
     }
 
+    /// @brief Gets the wire number of a video codec.
+    /// @param codec The codec.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_video(domain::VideoCodec codec) noexcept
     {
         switch (codec) {
@@ -165,6 +172,9 @@ private:
         std::unreachable();
     }
 
+    /// @brief Gets the wire number of an audio codec.
+    /// @param codec The codec.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_audio(domain::AudioCodec codec) noexcept
     {
         switch (codec) {
@@ -179,6 +189,9 @@ private:
         std::unreachable();
     }
 
+    /// @brief Gets the wire number of an audio purpose.
+    /// @param purpose The purpose.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_purpose(domain::AudioPurpose purpose) noexcept
     {
         switch (purpose) {
@@ -190,6 +203,9 @@ private:
         std::unreachable();
     }
 
+    /// @brief Gets the wire number of a subtitle style.
+    /// @param style The style.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_style(domain::SubtitleStyle style) noexcept
     {
         switch (style) {
@@ -199,6 +215,9 @@ private:
         std::unreachable();
     }
 
+    /// @brief Gets the wire number of a teletext purpose.
+    /// @param purpose The purpose.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_teletext(domain::TeletextPurpose purpose) noexcept
     {
         switch (purpose) {
@@ -211,6 +230,9 @@ private:
         std::unreachable();
     }
 
+    /// @brief Gets the wire number of a service kind.
+    /// @param kind The kind.
+    /// @return The number of the ABI.
     [[nodiscard]] static std::int32_t write_kind(domain::ServiceKind kind) noexcept
     {
         switch (kind) {
@@ -222,6 +244,14 @@ private:
         std::unreachable();
     }
 
+    /// @brief Finds the value of a list that a wire number stands for, by writing each.
+    /// @tparam Value The enumeration.
+    /// @tparam Count The number of values.
+    /// @tparam Writer Gives the wire number of a value.
+    /// @param all Every value.
+    /// @param wire The number read.
+    /// @param write Gives the number of a value.
+    /// @return The value, or nothing when none writes as the number.
     template <typename Value, std::size_t Count, std::invocable<Value> Writer>
         requires std::convertible_to<std::invoke_result_t<Writer, Value>, std::int32_t>
     [[nodiscard]] static std::optional<Value> read_listed(const std::array<Value, Count>& all, std::int32_t wire, Writer write) noexcept
@@ -230,8 +260,14 @@ private:
         return found == all.end() ? std::nullopt : std::optional<Value>(*found);
     }
 
+    /// @brief Reads a service kind.
+    /// @param wire The number of the ABI.
+    /// @return The kind, or nothing for a number no kind writes as.
     [[nodiscard]] static std::optional<domain::ServiceKind> read_kind(std::int32_t wire) noexcept { return read_listed(domain::every_service_kind, wire, write_kind); }
 
+    /// @brief Gets the flags of a description.
+    /// @param details The details.
+    /// @return The bits of what is known.
     [[nodiscard]] static std::uint32_t flags_of(const domain::ServiceDetails& details) noexcept
     {
         std::uint32_t flags = 0;
@@ -242,13 +278,20 @@ private:
         return flags;
     }
 
+    /// @brief Tells whether a text of the bridge is within the bound.
+    /// @param text The text.
+    /// @return True for an empty text, or one that points somewhere and is not longer than the bound.
     [[nodiscard]] static bool text_fits(qvn_td_text text) noexcept { return text.size == 0 || (text.data && text.size <= longest_text); }
 
+    /// @brief Copies a text of the bridge.
+    /// @param text The text, within the bound.
+    /// @return The copy.
     [[nodiscard]] static std::string copy_of(qvn_td_text text) { return text.size == 0 ? std::string{} : std::string(text.data, static_cast<std::size_t>(text.size)); }
 
     /// @brief Writes a component into its fixed-width structure.
     class ComponentWriter final : public domain::ServiceComponentVisitor<qvn_td_component> {
     public:
+        /// @inheritdoc
         qvn_td_component visit(const domain::VideoComponent& component) override
         {
             auto wire = begin(component, QVN_TD_COMPONENT_VIDEO);
@@ -256,6 +299,7 @@ private:
             return wire;
         }
 
+        /// @inheritdoc
         qvn_td_component visit(const domain::AudioComponent& component) override
         {
             auto wire = begin(component, QVN_TD_COMPONENT_AUDIO);
@@ -265,6 +309,7 @@ private:
             return wire;
         }
 
+        /// @inheritdoc
         qvn_td_component visit(const domain::SubtitleComponent& component) override
         {
             auto wire = begin(component, QVN_TD_COMPONENT_SUBTITLE);
@@ -275,6 +320,7 @@ private:
             return wire;
         }
 
+        /// @inheritdoc
         qvn_td_component visit(const domain::TeletextComponent& component) override
         {
             auto wire = begin(component, QVN_TD_COMPONENT_TELETEXT);
@@ -284,6 +330,7 @@ private:
             return wire;
         }
 
+        /// @inheritdoc
         qvn_td_component visit(const domain::DataComponent& component) override
         {
             auto wire = begin(component, QVN_TD_COMPONENT_DATA);
@@ -292,6 +339,10 @@ private:
         }
 
     private:
+        /// @brief Starts the structure of a component.
+        /// @param component The component.
+        /// @param kind The wire kind.
+        /// @return The structure with its size, packet identifier and kind.
         [[nodiscard]] static qvn_td_component begin(const domain::ServiceComponent& component, std::int32_t kind) noexcept
         {
             qvn_td_component wire{};
@@ -307,10 +358,16 @@ private:
 
     /// @brief Ties a wire kind of component to the function that reads it.
     struct ComponentRow {
+        /// @brief The wire kind.
         std::int32_t kind;
+        /// @brief Makes a component of the kind.
         ComponentFactory make;
     };
 
+    /// @brief Makes a video component, refusing a field a video stream does not use.
+    /// @param wire The structure.
+    /// @param language Ignored.
+    /// @return The component, or null.
     [[nodiscard]] static Component make_video(const qvn_td_component& wire, const domain::LanguageCode&)
     {
         if (wire.purpose != 0) { return nullptr; }
@@ -318,6 +375,10 @@ private:
         return codec ? std::make_shared<const domain::VideoComponent>(wire.pid, *codec) : nullptr;
     }
 
+    /// @brief Makes an audio component.
+    /// @param wire The structure.
+    /// @param language The language.
+    /// @return The component, or null for a codec or a purpose no value writes as.
     [[nodiscard]] static Component make_audio(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         const auto codec = read_listed(domain::every_audio_codec, wire.codec, write_audio);
@@ -325,6 +386,10 @@ private:
         return codec && purpose ? std::make_shared<const domain::AudioComponent>(wire.pid, *codec, language, *purpose) : nullptr;
     }
 
+    /// @brief Makes a subtitle component, refusing a field a subtitle does not use.
+    /// @param wire The structure.
+    /// @param language The language.
+    /// @return The component, or null.
     [[nodiscard]] static Component make_subtitle(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         if (wire.codec != 0) { return nullptr; }
@@ -332,6 +397,10 @@ private:
         return style ? std::make_shared<const domain::SubtitleComponent>(wire.pid, language, *style, wire.page, wire.ancillary_page) : nullptr;
     }
 
+    /// @brief Makes a teletext component, refusing a field a teletext page does not use.
+    /// @param wire The structure.
+    /// @param language The language.
+    /// @return The component, or null.
     [[nodiscard]] static Component make_teletext(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         if (wire.codec != 0) { return nullptr; }
@@ -340,6 +409,10 @@ private:
         return purpose && page ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, *page) : nullptr;
     }
 
+    /// @brief Makes a data component, refusing a field a data stream does not use.
+    /// @param wire The structure.
+    /// @param language Ignored.
+    /// @return The component, or null.
     [[nodiscard]] static Component make_data(const qvn_td_component& wire, const domain::LanguageCode&)
     {
         if (wire.purpose != 0) { return nullptr; }
@@ -353,6 +426,9 @@ private:
         ComponentRow{QVN_TD_COMPONENT_SUBTITLE, &make_subtitle}, ComponentRow{QVN_TD_COMPONENT_TELETEXT, &make_teletext},
         ComponentRow{QVN_TD_COMPONENT_DATA, &make_data}};
 
+    /// @brief Reads one component by the row of its kind.
+    /// @param wire The structure.
+    /// @return The component, or null for a malformed one or a kind with no row.
     [[nodiscard]] static Component read_component(const qvn_td_component& wire)
     {
         if (wire.size < sizeof(qvn_td_component) || !domain::PacketId::from(wire.pid) || !text_fits(wire.language)) { return nullptr; }

@@ -1,8 +1,11 @@
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
-#include <utility>
-#include <vector>
 
 #include "../support/precondition_trap.hpp"
 #include "application/teletext/page_renderer.hpp"
@@ -13,12 +16,20 @@ using namespace qvn::application::teletext;
 
 namespace {
 
+/// @brief Makes the packets and the rows.
 const testing::TeletextPageBuilder build{};
+/// @brief The renderer under test.
 const TeletextPageRenderer renderer{};
 
+/// @brief The seven bit codes of a row.
 using Codes = std::vector<std::uint8_t>;
 
 /// @brief Renders a page that has one row of text.
+/// @param codes The codes of the row.
+/// @param stats Receives the counts of the rendering.
+/// @param row The row, 1 to 24.
+/// @param option The national option of the header.
+/// @return The page.
 TeletextPage show_row(const Codes& codes, TeletextRenderStats& stats, unsigned row = 1, std::uint8_t option = 0)
 {
     auto content = build.content(build.plain_header(1, 0, option));
@@ -27,13 +38,19 @@ TeletextPage show_row(const Codes& codes, TeletextRenderStats& stats, unsigned r
 }
 
 /// @brief Renders a page that has one row of text, ignoring the counts.
+/// @param codes The codes of the row.
+/// @param row The row, 1 to 24.
+/// @param option The national option of the header.
+/// @return The page.
 TeletextPage show_row(const Codes& codes, unsigned row = 1, std::uint8_t option = 0)
 {
     TeletextRenderStats stats;
     return show_row(codes, stats, row, option);
 }
 
+/// @brief The code of the letter A.
 constexpr std::uint8_t a = 'A';
+/// @brief The code of the letter B.
 constexpr std::uint8_t b = 'B';
 
 } // namespace
@@ -271,6 +288,7 @@ TEST_CASE("A box ends with its row", "[teletext][render]")
 
     CHECK(page.at(2, 0).boxed == false);
 }
+
 TEST_CASE("Double height stretches the characters after its code and the row below shows their lower half", "[teletext][render]")
 {
     auto content = build.content(build.plain_header());

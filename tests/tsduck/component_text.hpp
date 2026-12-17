@@ -58,6 +58,9 @@ public:
     }
 
 private:
+    /// @brief Writes a number.
+    /// @param value The number.
+    /// @return Its digits.
     static std::string number(int value) { return std::to_string(value); }
 };
 

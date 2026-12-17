@@ -17,9 +17,11 @@ public:
     [[nodiscard]] constexpr std::uint16_t value() const noexcept { return value_; }
 
     /// @brief Orders two identifiers by their number.
+    /// @return The ordering.
     [[nodiscard]] friend constexpr auto operator<=>(ServiceId, ServiceId) noexcept = default;
 
 private:
+    /// @brief The identifier.
     std::uint16_t value_;
 };
 

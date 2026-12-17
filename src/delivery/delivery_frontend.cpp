@@ -50,9 +50,11 @@ namespace {
 
 /// @brief The requests one kept connection serves before it is closed.
 constexpr std::size_t keep_alive_requests = 16;
-/// @brief The workers kept, the most workers, and the most requests queued behind them.
+/// @brief The workers kept.
 constexpr std::size_t base_workers = 8;
+/// @brief The most workers.
 constexpr std::size_t most_workers = 32;
+/// @brief The most requests queued behind the workers.
 constexpr std::size_t most_queued = 64;
 
 } // namespace

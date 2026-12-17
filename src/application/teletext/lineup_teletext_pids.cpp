@@ -11,10 +11,19 @@ namespace {
 /// @brief Gives the PID of a teletext stream and nothing for any other kind.
 class TeletextStreamPid final : public domain::ServiceComponentVisitor<std::optional<std::uint16_t>> {
 public:
+    /// @inheritdoc
     std::optional<std::uint16_t> visit(const domain::VideoComponent&) override { return std::nullopt; }
+
+    /// @inheritdoc
     std::optional<std::uint16_t> visit(const domain::AudioComponent&) override { return std::nullopt; }
+
+    /// @inheritdoc
     std::optional<std::uint16_t> visit(const domain::SubtitleComponent&) override { return std::nullopt; }
+
+    /// @inheritdoc
     std::optional<std::uint16_t> visit(const domain::TeletextComponent& component) override { return component.pid(); }
+
+    /// @inheritdoc
     std::optional<std::uint16_t> visit(const domain::DataComponent&) override { return std::nullopt; }
 };
 

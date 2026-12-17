@@ -10,6 +10,8 @@ namespace {
 using PageKey = qvn::application::teletext::TeletextPageKey;
 
 /// @brief Writes one value from 0 to 15 as a lowercase hexadecimal digit.
+/// @param value The value.
+/// @return The digit.
 char digit_of(std::uint8_t value) noexcept
 {
     return static_cast<char>(value < 10 ? '0' + value : 'a' + (value - 10));

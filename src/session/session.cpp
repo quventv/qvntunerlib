@@ -3,14 +3,14 @@
 #include <utility>
 
 #include "application/carrier_grammar.hpp"
+#include "application/device_passport_documents.hpp"
 #include "application/guide_now.hpp"
 #include "application/guide_window.hpp"
 #include "application/teletext/page_lookup.hpp"
-#include "application/device_passport_documents.hpp"
+#include "domain/contract.hpp"
 #include "qvntuner/version.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
-#include "domain/contract.hpp"
 #include "session/session_access.hpp"
 #include "session/session_state.hpp"
 #include "session/teletext_events.hpp"
@@ -441,4 +441,5 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
         return SessionAccess().subscription_of(std::move(*made));
     });
 }
+
 } // namespace qvntuner

@@ -12,8 +12,16 @@
 namespace qvn::host {
 
 namespace {
+
+/// @brief The flag the handlers set.
 std::atomic_bool* process_stop = nullptr;
+
+/// @brief Sets the stop flag; the handler of the signals.
 extern "C" void signal_stop(int) { process_stop->store(true, std::memory_order_relaxed); }
+
+/// @brief Sets the stop flag on a console event that asks to stop.
+/// @param event The event.
+/// @return True when the event was handled.
 BOOL WINAPI console_stop(DWORD event)
 {
     if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT) {
@@ -22,6 +30,7 @@ BOOL WINAPI console_stop(DWORD event)
     }
     return FALSE;
 }
+
 } // namespace
 
 void install_stop_handlers(std::atomic_bool& stop)
@@ -34,15 +43,29 @@ void install_stop_handlers(std::atomic_bool& stop)
     SetConsoleCtrlHandler(console_stop, TRUE);
 }
 
+/// @brief Watches the parent process by a handle on it.
 class ChildLifecycle::ParentWatch final {
 public:
+    /// @brief Closes a handle.
     struct Closer {
+        /// @brief Closes the handle.
+        /// @param handle The handle.
         void operator()(void* handle) const noexcept { CloseHandle(handle); }
     };
+
+    /// @brief Owns a handle that is closed when it goes.
     using Handle = std::unique_ptr<void, Closer>;
+
+    /// @brief Watches a parent.
+    /// @param handle The handle on the parent.
     explicit ParentWatch(Handle handle) noexcept : handle_(std::move(handle)) {}
+
+    /// @brief Tells whether the parent ended.
+    /// @return True when the process is no longer running.
     [[nodiscard]] bool gone() const { return WaitForSingleObject(handle_.get(), 0) != WAIT_TIMEOUT; }
+
 private:
+    /// @brief The handle on the parent.
     Handle handle_;
 };
 

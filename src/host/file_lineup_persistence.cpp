@@ -28,14 +28,19 @@ namespace {
 
 using Json = nlohmann::json;
 using Channel = application::Channel;
+/// @brief The version of a snapshot that holds no scan generation.
 constexpr unsigned legacy_version = 1;
+/// @brief The version of a snapshot that holds a scan generation and no service details.
 constexpr unsigned numbered_version = 2;
+/// @brief The version a snapshot is written in, which holds the details of each service.
 constexpr unsigned version = 3;
-/// @brief The bounds of the fields a snapshot keeps in one and two bytes.
+/// @brief The largest value of a field a snapshot keeps in one byte.
 constexpr std::uint64_t largest_byte = std::numeric_limits<std::uint8_t>::max();
+/// @brief The largest value of a field a snapshot keeps in two bytes.
 constexpr std::uint64_t largest_word = std::numeric_limits<std::uint16_t>::max();
-/// @brief The number a snapshot gives the second generation of a delivery, and the first.
+/// @brief The number a snapshot gives the second generation of a delivery.
 constexpr unsigned second_generation_number = 2;
+/// @brief The number a snapshot gives the first generation of a delivery.
 constexpr unsigned first_generation_number = 1;
 
 /// @brief Writes all tuning fields through the multiplex hierarchy's pure visitor.
@@ -74,6 +79,11 @@ public:
     }
 };
 
+/// @brief Reads an unsigned number of a snapshot.
+/// @param value The value.
+/// @param largest The largest number allowed.
+/// @return The number.
+/// @exception std::invalid_argument The value is not an unsigned number or is above the largest.
 [[nodiscard]] std::uint64_t unsigned_value(const Json& value, std::uint64_t largest)
 {
     if (!value.is_number_unsigned() || value.get<std::uint64_t>() > largest) {
@@ -116,9 +126,15 @@ public:
     }
 
 private:
+    /// @brief Names the codecs, the purposes and the styles.
     domain::ServiceVocabulary names_;
 };
 
+/// @brief Writes the details of a service.
+/// @param details The details.
+/// @param limits What a snapshot may hold.
+/// @return The document.
+/// @exception std::invalid_argument The details hold more streams than allowed or a stream is missing.
 [[nodiscard]] Json write_details(const domain::ServiceDetails& details, const LineupSnapshotLimits& limits)
 {
     Json components = nullptr;
@@ -137,6 +153,12 @@ private:
         {"highDefinition", flag(details.high_definition)}, {"components", std::move(components)}};
 }
 
+/// @brief Reads a text of a snapshot.
+/// @param value The value.
+/// @param longest The most bytes the text may hold.
+/// @param what What the text is, for the refusal.
+/// @return The text.
+/// @exception std::invalid_argument The text is too long or holds a null character.
 [[nodiscard]] std::string read_text(const Json& value, std::size_t longest, std::string_view what)
 {
     auto text = value.get<std::string>();
@@ -144,6 +166,10 @@ private:
     return text;
 }
 
+/// @brief Reads the language of a stream.
+/// @param value The value.
+/// @return The code.
+/// @exception std::invalid_argument The text is not a language code.
 [[nodiscard]] domain::LanguageCode read_language(const Json& value)
 {
     const auto code = domain::LanguageCode::from(read_text(value, domain::LanguageCode::length, "language"));
@@ -151,6 +177,10 @@ private:
     return *code;
 }
 
+/// @brief Reads a flag that may be unknown.
+/// @param value The value.
+/// @return The flag, or nothing for null.
+/// @exception std::invalid_argument The value is neither a boolean nor null.
 [[nodiscard]] std::optional<bool> read_flag(const Json& value)
 {
     if (value.is_null()) { return std::nullopt; }
@@ -158,11 +188,17 @@ private:
     return value.get<bool>();
 }
 
+/// @brief Holds a stream of a service.
 using ComponentPtr = std::shared_ptr<const domain::ServiceComponent>;
 
 /// @brief Reads one kind of component from its entry.
 using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry);
 
+/// @brief Reads a video stream.
+/// @param pid The packet identifier.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The codec is unknown.
 [[nodiscard]] ComponentPtr read_video(domain::PacketId pid, const Json& entry)
 {
     const auto codec = domain::ServiceVocabulary().video_codec(entry.at("codec").get<std::string>());
@@ -170,6 +206,11 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
     return std::make_shared<const domain::VideoComponent>(pid, *codec);
 }
 
+/// @brief Reads an audio stream.
+/// @param pid The packet identifier.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The codec, the purpose or the language is unknown.
 [[nodiscard]] ComponentPtr read_audio(domain::PacketId pid, const Json& entry)
 {
     const domain::ServiceVocabulary names;
@@ -179,6 +220,11 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
     return std::make_shared<const domain::AudioComponent>(pid, *codec, read_language(entry.at("language")), *purpose);
 }
 
+/// @brief Reads a subtitle stream.
+/// @param pid The packet identifier.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The style or the language is unknown or a page is out of range.
 [[nodiscard]] ComponentPtr read_subtitle(domain::PacketId pid, const Json& entry)
 {
     const auto style = domain::ServiceVocabulary().subtitle_style(entry.at("style").get<std::string>());
@@ -188,6 +234,11 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
         static_cast<std::uint16_t>(unsigned_value(entry.at("ancillaryPage"), largest_word)));
 }
 
+/// @brief Reads a teletext stream.
+/// @param pid The packet identifier.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The purpose or the page is out of range.
 [[nodiscard]] ComponentPtr read_teletext(domain::PacketId pid, const Json& entry)
 {
     const auto purpose = domain::ServiceVocabulary().teletext_purpose(entry.at("purpose").get<std::string>());
@@ -196,15 +247,24 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
     return std::make_shared<const domain::TeletextComponent>(pid, read_language(entry.at("language")), *purpose, *page);
 }
 
+/// @brief Reads a data stream.
+/// @param pid The packet identifier.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The stream type is out of range.
 [[nodiscard]] ComponentPtr read_data(domain::PacketId pid, const Json& entry)
 {
     return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), largest_byte)));
 }
 
-// Each kind a snapshot names has its row.
+/// @brief The reader of each kind of stream a snapshot names.
 constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_readers{{
     {"video", &read_video}, {"audio", &read_audio}, {"subtitle", &read_subtitle}, {"teletext", &read_teletext}, {"data", &read_data}}};
 
+/// @brief Reads a stream of a service.
+/// @param entry The entry of the snapshot.
+/// @return The stream.
+/// @exception std::invalid_argument The identifier is out of range or the kind is unknown.
 [[nodiscard]] ComponentPtr read_component(const Json& entry)
 {
     const auto pid = domain::PacketId::from(unsigned_value(entry.at("pid"), std::numeric_limits<std::uint64_t>::max()));
@@ -215,6 +275,11 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
     return reader->second(*pid, entry);
 }
 
+/// @brief Reads the details of a service.
+/// @param document The entry of the snapshot.
+/// @param limits What a snapshot may hold.
+/// @return The details.
+/// @exception std::invalid_argument A field is out of range or the entry is not an object.
 [[nodiscard]] domain::ServiceDetails read_details(const Json& document, const LineupSnapshotLimits& limits)
 {
     if (!document.is_object()) { throw std::invalid_argument("service details outside snapshot range"); }
@@ -234,6 +299,10 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
     return details;
 }
 
+/// @brief Reads the carrier of a channel.
+/// @param carrier The entry of the snapshot.
+/// @return The carrier.
+/// @exception std::invalid_argument The delivery is unknown or a field is out of range.
 [[nodiscard]] std::shared_ptr<const domain::Multiplex> read_carrier(const Json& carrier)
 {
     const auto delivery = carrier.at("delivery").get<std::string>();
@@ -266,11 +335,19 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
     return parsed->multiplex();
 }
 
+/// @brief What a snapshot holds.
 struct Snapshot {
+    /// @brief The channels.
     std::vector<Channel> channels;
+    /// @brief The generation of the scan that made them.
     std::uint64_t generation;
 };
 
+/// @brief Reads the document of a snapshot.
+/// @param document The document.
+/// @param limits What a snapshot may hold.
+/// @return The channels and the generation.
+/// @exception std::invalid_argument The document is outside the contract.
 [[nodiscard]] Snapshot read_snapshot(const Json& document, const LineupSnapshotLimits& limits)
 {
     const auto stored_version = unsigned_value(document.at("version"), std::numeric_limits<unsigned>::max());
@@ -316,6 +393,12 @@ struct Snapshot {
     return {std::move(channels), generation};
 }
 
+/// @brief Writes the document of a snapshot.
+/// @param channels The channels.
+/// @param generation The generation of the scan that made them.
+/// @param limits What a snapshot may hold.
+/// @return The document.
+/// @exception std::invalid_argument The channels are outside the contract.
 [[nodiscard]] Json write_channels(std::span<const Channel> channels, std::uint64_t generation, const LineupSnapshotLimits& limits)
 {
     if (channels.size() > limits.channels) { throw std::invalid_argument("too many channels for snapshot"); }
@@ -337,6 +420,7 @@ struct Snapshot {
 /// @brief Reads the channels of a snapshot, or says that its bytes are refused.
 /// @param contents The bytes of the file.
 /// @param log Takes the cause of a refusal.
+/// @param limits What a snapshot may hold.
 /// @return The snapshot, or nothing when the bytes are malformed or outside the contract; any other failure propagates.
 [[nodiscard]] std::optional<Snapshot> restored(const std::string& contents, SnapshotLog& log, const LineupSnapshotLimits& limits)
 {

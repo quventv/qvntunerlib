@@ -14,14 +14,25 @@ using namespace qvntuner;
 
 namespace {
 
+/// @brief What the functions of a sink heard.
 struct Seen {
+    /// @brief The names of the kinds heard, in order.
     std::vector<std::string> calls;
+    /// @brief The sequences heard, in order.
     std::vector<std::uint64_t> sequences;
+    /// @brief The reason the last ended event gave.
     std::uint32_t reason = 99;
+    /// @brief The count the last lagged event gave.
     std::uint64_t missed = 0;
+    /// @brief The outcome the last scan event gave.
     std::uint32_t scan_outcome = 99;
 };
 
+/// @brief Notes an event of any kind.
+/// @tparam Record The record of the event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param name The name of the kind.
 template <typename Record>
 void note(void* user, std::uint64_t sequence, const char* name, const Record*)
 {
@@ -30,27 +41,70 @@ void note(void* user, std::uint64_t sequence, const char* name, const Record*)
     seen.sequences.push_back(sequence);
 }
 
+/// @brief Hears a scan event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_scan(void* user, uint64_t sequence, const qvn_scan_event* event)
 {
     note(user, sequence, "scan", event);
     static_cast<Seen*>(user)->scan_outcome = event->outcome;
 }
+
+
+/// @brief Hears a lineup event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_lineup(void* user, uint64_t sequence, const qvn_lineup_event* event) { note(user, sequence, "lineup", event); }
+
+/// @brief Hears a device event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_device(void* user, uint64_t sequence, const qvn_device_event* event) { note(user, sequence, "device", event); }
+
+/// @brief Hears a guide event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_guide(void* user, uint64_t sequence, const qvn_guide_update_event* event) { note(user, sequence, "guide", event); }
+
+/// @brief Hears a lease event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_lease(void* user, uint64_t sequence, const qvn_lease_event* event) { note(user, sequence, "lease", event); }
+
+/// @brief Hears a tuner event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_tuner(void* user, uint64_t sequence, const qvn_tuner_event* event) { note(user, sequence, "tuner", event); }
+
+/// @brief Hears a lagged event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_lagged(void* user, uint64_t sequence, const qvn_lagged_event* event)
 {
     note(user, sequence, "lagged", event);
     static_cast<Seen*>(user)->missed = event->missed;
 }
+
+/// @brief Hears an ended event.
+/// @param user The `Seen` of the case.
+/// @param sequence The sequence of the event.
+/// @param event The record.
 void on_ended(void* user, uint64_t sequence, const qvn_ended_event* event)
 {
     note(user, sequence, "ended", event);
     static_cast<Seen*>(user)->reason = event->reason;
 }
 
+/// @brief Makes callbacks with every function set.
+/// @param seen What the functions note their calls in.
+/// @return The callbacks.
 qvn_event_callbacks every(Seen& seen)
 {
     qvn_event_callbacks callbacks{};
@@ -69,21 +123,53 @@ qvn_event_callbacks every(Seen& seen)
 
 /// @brief Keeps a copy of the record each function was given, since a record is valid during the call only.
 struct Copies {
+    /// @brief The last scan record.
     qvn_scan_event scan{};
+    /// @brief The last line-up record.
     qvn_lineup_event lineup{};
+    /// @brief The last device record.
     qvn_device_event device{};
+    /// @brief The last guide record.
     qvn_guide_update_event guide{};
+    /// @brief The last lease record.
     qvn_lease_event lease{};
+    /// @brief The last tuner record.
     qvn_tuner_event tuner{};
 };
 
+/// @brief Keeps a scan record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_scan(void* user, uint64_t, const qvn_scan_event* event) { static_cast<Copies*>(user)->scan = *event; }
+
+/// @brief Keeps a line-up record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_lineup(void* user, uint64_t, const qvn_lineup_event* event) { static_cast<Copies*>(user)->lineup = *event; }
+
+/// @brief Keeps a device record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_device(void* user, uint64_t, const qvn_device_event* event) { static_cast<Copies*>(user)->device = *event; }
+
+/// @brief Keeps a guide record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_guide(void* user, uint64_t, const qvn_guide_update_event* event) { static_cast<Copies*>(user)->guide = *event; }
+
+/// @brief Keeps a lease record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_lease(void* user, uint64_t, const qvn_lease_event* event) { static_cast<Copies*>(user)->lease = *event; }
+
+/// @brief Keeps a tuner record.
+/// @param user The `Copies` of the case.
+/// @param event The record.
 void keep_tuner(void* user, uint64_t, const qvn_tuner_event* event) { static_cast<Copies*>(user)->tuner = *event; }
 
+/// @brief Makes callbacks that keep a copy of each record.
+/// @param copies Receives the copies.
+/// @return The callbacks.
 qvn_event_callbacks keeping(Copies& copies)
 {
     qvn_event_callbacks callbacks{};
@@ -212,8 +298,11 @@ TEST_CASE("Each record carries every field of its event and the size of the stru
 
 TEST_CASE("A structure larger than the one the library knows is read as far as the library knows and delivers as the current one", "[cabi][events]")
 {
+    /// @brief A structure of a later version: the known one and bytes after it.
     struct Newer {
+        /// @brief The part the library knows.
         qvn_event_callbacks known;
+        /// @brief The part it does not.
         std::array<std::uint8_t, 64> later;
     };
     Seen seen;

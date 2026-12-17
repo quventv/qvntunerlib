@@ -16,15 +16,29 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
+/// @brief The clock of the book.
 using Clock = RecordingBook::Clock;
 
+/// @brief What a case needs to hold recordings: a carrier, a sharing and a book.
 struct Rig {
+    /// @brief The carrier every recording is made of.
     std::shared_ptr<const TerrestrialMultiplex> carrier = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
+    /// @brief Who holds which tuner.
     MultiplexSharing sharing{4, 50ms};
+    /// @brief The book under test.
     RecordingBook book;
 
+    /// @brief Makes an identifier.
+    /// @param fill The character it is made of.
+    /// @return The identifier.
     std::string identifier(char fill) const { return std::string(32, fill); }
 
+    /// @brief Takes a recording and enters it in the book.
+    /// @param fill The character the identifier is made of.
+    /// @param channel The channel number.
+    /// @param tuner The tuner.
+    /// @param deadline When the recording runs out if nothing reads it.
+    /// @return Where the book holds it.
     RecordingBook::Iterator add(char fill, std::uint32_t channel, std::size_t tuner, Clock::time_point deadline)
     {
         auto lease = sharing.lease<RecordingClaim>(MultiplexKeyReader().read(*carrier));

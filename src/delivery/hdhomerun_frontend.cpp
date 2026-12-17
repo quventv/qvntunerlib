@@ -9,6 +9,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+
 #include "application/channel_number.hpp"
 #include "application/handled_exception.hpp"
 #include "delivery/channel_refusal_documents.hpp"
@@ -20,13 +21,20 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The content type of the documents.
 constexpr auto json = "application/json";
+/// @brief The longest host a request may name, in characters.
 constexpr std::size_t longest_host = 255;
 /// @brief The longest label of a DNS name, in characters.
 constexpr std::size_t longest_dns_label = 63;
+/// @brief The content type of a channel stream.
 constexpr auto transport_stream = "video/mp2t";
+/// @brief The longest a read of a channel waits before the stream looks at the reader.
 constexpr std::chrono::milliseconds longest_read{1000};
 
+/// @brief Tells whether a text is a port number.
+/// @param text The text.
+/// @return True for digits alone that make a number from 1 to 65535.
 bool valid_port(std::string_view text)
 {
     unsigned port = 0;
@@ -34,6 +42,9 @@ bool valid_port(std::string_view text)
     return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && port > 0 && port <= std::numeric_limits<std::uint16_t>::max();
 }
 
+/// @brief Tells whether a text is a DNS name.
+/// @param name The name, with or without the final dot.
+/// @return True for labels of letters, digits and hyphens that do not begin or end with a hyphen.
 bool valid_dns(std::string_view name)
 {
     if (name.ends_with('.')) {
@@ -57,6 +68,9 @@ bool valid_dns(std::string_view name)
     return false;
 }
 
+/// @brief Tells whether the Host of a request is an address a reply may name.
+/// @param host The value of the header.
+/// @return True for a DNS name or an IPv6 address in brackets, with an optional port.
 bool valid_authority(std::string_view host)
 {
     if (host.empty() || host.size() > longest_host) {
@@ -80,6 +94,7 @@ bool valid_authority(std::string_view host)
 }
 
 /// @brief Reads the number of a channel from the digits of its path.
+/// @param digits The digits.
 /// @return The number, or nothing for text that is not one or for zero.
 std::optional<std::uint32_t> channel_number_of(const std::string& digits)
 {

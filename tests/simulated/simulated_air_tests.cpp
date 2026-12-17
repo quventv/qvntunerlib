@@ -1,9 +1,12 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 
-#include "adapters/simulated/simulated_air.hpp"
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
 #include "../support/precondition_trap.hpp"
+#include "adapters/simulated/simulated_air.hpp"
 #include "simulated_fixtures.hpp"
 
 using namespace qvn;
@@ -21,8 +24,13 @@ using testing::passport_of;
 
 namespace {
 
+/// @brief The frequency of the carrier of the cases.
 constexpr std::uint64_t channel = 546'000'000;
 
+/// @brief Makes a first generation terrestrial multiplex.
+/// @param at The frequency.
+/// @param bandwidth The bandwidth.
+/// @return The multiplex.
 domain::TerrestrialMultiplex first_generation(std::uint64_t at = channel, std::uint32_t bandwidth = 8'000'000)
 {
     return TerrestrialMultiplex(hertz(at), bandwidth, std::nullopt);

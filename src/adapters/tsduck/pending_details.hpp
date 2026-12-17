@@ -57,6 +57,9 @@ public:
     }
 
 private:
+    /// @brief Counts a refused set and keeps its reason.
+    /// @param reason Why the set was refused.
+    /// @return False.
     bool refuse(EventWireRefusal reason) noexcept
     {
         ++refused_;

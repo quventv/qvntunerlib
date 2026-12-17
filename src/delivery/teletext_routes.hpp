@@ -65,7 +65,9 @@ public:
     void refuse(httplib::Response& response) const;
 
 private:
+    /// @brief The wait asked for.
     std::chrono::milliseconds duration_;
+    /// @brief The seat taken while the request waits, or nothing.
     std::optional<SeatLimit::Seat> seat_;
 };
 
@@ -100,48 +102,108 @@ public:
     [[nodiscard]] std::size_t waits_open() const noexcept { return waits_.taken(); }
 
 private:
+    /// @brief A member that answers a route.
     using Handler = void (TeletextRoutes::*)(const httplib::Request&, httplib::Response&) const;
+    /// @brief Makes the feed of a stream over a cache.
     using FeedFactory = std::function<std::unique_ptr<TeletextFeed>(const application::teletext::TeletextPageCache&)>;
 
     /// @brief One route: where it is mounted, how the log names it and who answers it.
     struct Route {
+        /// @brief Makes a route.
+        /// @param pattern_text The pattern the server mounts.
+        /// @param logged_name How the log names the route.
+        /// @param answer The member that answers it.
         Route(std::string pattern_text, std::string_view logged_name, Handler answer)
             : pattern(std::move(pattern_text)), logged(logged_name), handler(answer), matcher(pattern)
         {
         }
 
+        /// @brief The pattern the server mounts.
         std::string pattern;
+        /// @brief How the log names the route.
         std::string_view logged;
+        /// @brief The member that answers it.
         Handler handler;
+        /// @brief Matches the path of the route.
         std::regex matcher;
     };
 
     /// @brief What a request that gets as far as the cache holds: the session and the wait it asked for.
     struct Admitted {
+        /// @brief The share of the session of the channel.
         application::teletext::TeletextLease lease;
+        /// @brief The wait the request asked for.
         PageWait wait;
     };
 
+    /// @brief Reads the channel of a request and checks that it can have teletext, writing the refusal when it cannot.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return The number, or nothing.
     [[nodiscard]] std::optional<std::uint32_t> channel_of(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Takes a share of the session of a channel, writing the refusal when there is none.
+    /// @param channel The channel.
+    /// @param response The answer, which receives the refusal.
+    /// @return The share, or nothing.
     [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(std::uint32_t channel, httplib::Response& response) const;
+
+    /// @brief Admits a request: reads its channel and its wait and takes the share of the session.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return The share with the wait, or nothing.
     [[nodiscard]] std::optional<Admitted> admit(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves the list of the pages held.
+    /// @param request The request.
+    /// @param response The answer.
     void list(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves one page.
+    /// @param request The request.
+    /// @param response The answer.
     void page(const httplib::Request& request, httplib::Response& response) const;
+
     /// @brief Answers that a page is not there, and writes it at Debug without the page or the channel.
     /// @param response The answer.
     void page_unknown(httplib::Response& response) const;
+    /// @brief Serves the stream of the changes of the pages.
+    /// @param request The request.
+    /// @param response The answer.
     void events(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves the stream of the subtitles of a page.
+    /// @param request The request.
+    /// @param response The answer.
     void subtitles(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Opens a stream over the cache of a channel.
+    /// @param request The request.
+    /// @param response The answer.
+    /// @param make_feed Makes the feed of the stream.
     void open_stream(const httplib::Request& request, httplib::Response& response, const FeedFactory& make_feed) const;
+
+    /// @brief Writes the stream of a feed until the client leaves or the feed ends.
+    /// @param response The answer.
+    /// @param lease The share of the session, kept while the stream is open.
+    /// @param seat The seat of the stream.
+    /// @param feed The feed that writes the events.
     void stream(httplib::Response& response, application::teletext::TeletextLease lease, SeatLimit::Seat seat,
         std::unique_ptr<TeletextFeed> feed) const;
 
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The table of sessions.
     application::teletext::TeletextSessions& sessions_;
+    /// @brief The times and limits of the routes.
     TeletextRouteTimes times_;
+    /// @brief Limits the streams open.
     mutable SeatLimit streams_;
+    /// @brief Limits the requests that wait for a page.
     mutable SeatLimit waits_;
+    /// @brief Keeps the documents of the pages written last.
     TeletextRenderedPages rendered_;
+    /// @brief The routes of the group.
     std::vector<Route> routes_;
 };
 

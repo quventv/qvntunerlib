@@ -1,5 +1,4 @@
 #include <chrono>
-#include <thread>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,6 +10,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The instant the cases start from.
 const std::chrono::sys_seconds fixed = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Reads a clock through the port, as a component holding a reference does.

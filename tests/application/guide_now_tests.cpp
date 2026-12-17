@@ -4,8 +4,8 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 
+#include "../support/present.hpp"
 #include "application/guide_now.hpp"
 
 using namespace qvn::application;
@@ -14,13 +14,26 @@ using qvn::domain::ServiceId;
 
 namespace {
 
+/// @brief The instant the cases ask at.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
+/// @brief Makes an event.
+/// @param service The service identifier.
+/// @param id The event identifier.
+/// @param starts The start.
+/// @param lasts The length.
+/// @param title The title.
+/// @return The event.
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title)
 {
     return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), ""};
 }
 
+/// @brief Makes a numbered service.
+/// @param service The service identifier.
+/// @param number The channel number.
+/// @param network The original network.
+/// @return The service.
 NumberedService channel(std::uint16_t service, std::uint32_t number, std::uint16_t network = 8572)
 {
     return NumberedService{ScannedService{network, 203, ServiceId(service), std::nullopt, "name"}, number};

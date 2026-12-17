@@ -30,10 +30,21 @@ public:
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief Serves `POST`.
+    /// @param request The request.
+    /// @param response The answer.
+    /// @param token The secret the request carries.
     void start(const httplib::Request& request, httplib::Response& response, const BearerToken& token) const;
+
+    /// @brief Serves `DELETE`.
+    /// @param request The request.
+    /// @param response The answer.
+    /// @param token The secret the request carries.
     void stop(const httplib::Request& request, httplib::Response& response, const BearerToken& token) const;
 
+    /// @brief Starts and stops the probe.
     application::ProbeControl& probe_;
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

@@ -17,6 +17,9 @@ constexpr std::string_view client_port_field = "client_port=";
 /// @brief The longest header line the request may carry, in bytes.
 constexpr std::size_t longest_line = 1024;
 
+/// @brief Takes the spaces and tabs off both ends of a text.
+/// @param value The text.
+/// @return What remains.
 std::string_view trim(std::string_view value)
 {
     const auto start = value.find_first_not_of(" \t");
@@ -24,6 +27,9 @@ std::string_view trim(std::string_view value)
     return value.substr(start, value.find_last_not_of(" \t") - start + 1);
 }
 
+/// @brief Reads a port number.
+/// @param text Decimal digits only.
+/// @return The port from 1 to 65535, or nothing for any other text.
 std::optional<std::uint16_t> port(std::string_view text)
 {
     std::uint32_t value = 0;
@@ -35,6 +41,9 @@ std::optional<std::uint16_t> port(std::string_view text)
     return static_cast<std::uint16_t>(value);
 }
 
+/// @brief Reads the value of a Transport header.
+/// @param value The profile and its fields, lowercase.
+/// @return The ports, or nothing unless the profile is RTP over UDP, the mode is play, the delivery is unicast and the client ports are an even and the next odd one.
 std::optional<SatIpTransport> fields(std::string_view value)
 {
     const auto separator = value.find(';');

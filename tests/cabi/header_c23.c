@@ -1,6 +1,7 @@
 /* The header alone compiles as C23 and declares what an application calls. */
 #include "qvntuner/qvntuner.h"
 
+/* Uses a few names of the header, so that the unit must declare them. */
 int qvn_header_c23_probe(void);
 
 int qvn_header_c23_probe(void)

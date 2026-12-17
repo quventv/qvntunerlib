@@ -10,8 +10,10 @@
 
 namespace {
 
+/// @brief Stops the run when a packet it is given is out of range.
 class CountingSink final : public qvn::application::teletext::TeletextPacketSink {
 public:
+    /// @inheritdoc
     void packet(const qvn::application::teletext::TeletextPacket& found) override
     {
         if (found.magazine < 1 || found.magazine > 8 || found.row > 31) { std::abort(); }
@@ -20,6 +22,10 @@ public:
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     using qvn::application::teletext::TeletextDataUnitReader;

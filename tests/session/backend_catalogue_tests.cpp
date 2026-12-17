@@ -2,6 +2,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,10 @@ using qvn::testing::told_maker;
 
 namespace {
 
+/// @brief Makes a request.
+/// @param source The source.
+/// @param wait The lock wait.
+/// @return The request.
 BackendRequest request(std::string source = {}, std::chrono::milliseconds wait = std::chrono::milliseconds(8000))
 {
     return BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>(), std::move(source), wait};

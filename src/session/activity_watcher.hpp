@@ -40,7 +40,9 @@ public:
     [[nodiscard]] unsigned device_every() const noexcept { return device_every_; }
 
 private:
+    /// @brief How often the session is read.
     std::chrono::milliseconds period_{250};
+    /// @brief How many readings pass between two that ask for the devices.
     unsigned device_every_ = 8;
 };
 
@@ -90,16 +92,25 @@ private:
     /// @param stop The request to stop, which also ends a wait.
     void run(const std::stop_token& stop);
 
+    /// @brief Reads the session.
     Reader reader_;
+    /// @brief Publishes an event.
     Publisher publisher_;
+    /// @brief Counts the subscriptions.
     Subscribers subscribers_;
+    /// @brief Takes the lines about the watcher.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The paces.
     ActivityTiming timing_;
+    /// @brief The readings made.
     std::atomic<std::size_t> readings_{0};
+    /// @brief Guards the wake flag.
     std::mutex mutex_;
+    /// @brief Signalled by a wake, a subscription or a stop.
     std::condition_variable_any wake_;
-    // Set by a wake, cleared by the next reading.
+    /// @brief Set by a wake, cleared by the next reading.
     bool woken_ = false;
+    /// @brief The thread that reads.
     std::jthread worker_;
 };
 

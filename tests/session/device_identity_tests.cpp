@@ -9,6 +9,10 @@ using namespace qvn::session;
 
 namespace {
 
+/// @brief Tells whether a text holds a needle.
+/// @param text The text.
+/// @param needle The needle.
+/// @return `true` when it does; otherwise `false`.
 bool holds(const std::string& text, const std::string& needle) { return text.find(needle) != std::string::npos; }
 
 } // namespace

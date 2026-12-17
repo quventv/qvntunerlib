@@ -1,6 +1,6 @@
 #include <atomic>
-#include <cstddef>
 #include <chrono>
+#include <cstddef>
 #include <thread>
 #include <vector>
 
@@ -28,6 +28,8 @@ void await_waiting(const ScanPause& pause, std::size_t count)
 /// moves it against a start that is already fixed. The destructor wakes the pause, so a case that fails cannot hang in the join.
 class Waiter final {
 public:
+    /// @brief Starts the wait and returns once it has read its start.
+    /// @param pause The pause.
     explicit Waiter(ScanPause& pause) : pause_(pause), before_(pause.waiting()), thread_([this, &pause] {
         pause.wait();
         ended_ = true;
@@ -36,18 +38,26 @@ public:
         await_waiting(pause, before_ + 1);
     }
 
+    /// @brief Wakes the pause.
     ~Waiter() { pause_.wake(); }
     Waiter(const Waiter&) = delete;
     Waiter& operator=(const Waiter&) = delete;
 
+    /// @brief Tells whether the wait ended.
+    /// @return `true` when it did; otherwise `false`.
     [[nodiscard]] bool ended() const { return ended_.load(); }
 
 private:
+    /// @brief The pause.
     ScanPause& pause_;
+    /// @brief How many waits there were before this one.
     std::size_t before_;
+    /// @brief Whether the wait ended.
     std::atomic<bool> ended_{false};
+    /// @brief The thread that waits.
     std::jthread thread_;
 };
+
 } // namespace
 
 TEST_CASE("A wait ends when the clock has moved the whole length, and not before", "[session][pause]")

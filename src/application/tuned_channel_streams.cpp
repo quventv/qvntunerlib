@@ -14,7 +14,6 @@
 #include "application/handled_exception.hpp"
 #include "domain/contract.hpp"
 
-
 namespace qvn::application {
 
 namespace {
@@ -33,6 +32,9 @@ TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::
     return grace;
 }
 
+/// @brief Maps the refusal of a tuner to the refusal of a channel.
+/// @param error The refusal of the tuner.
+/// @return The refusal of the channel.
 [[nodiscard]] constexpr ChannelOpenError refusal_of(TunerError error) noexcept
 {
     switch (error) {
@@ -93,10 +95,15 @@ public:
     }
 
 private:
+    /// @brief What the start answered.
     std::expected<void, TunerError> answer_;
+    /// @brief What the start threw, if it threw.
     std::exception_ptr thrown_;
 };
 
+/// @brief Writes the bytes of a lease identifier as lowercase hexadecimal.
+/// @param bytes The 128 random bits.
+/// @return The identifier.
 [[nodiscard]] std::string encode_id(const std::array<std::uint8_t, 16>& bytes)
 {
     constexpr std::string_view hex = "0123456789abcdef";
@@ -113,12 +120,18 @@ private:
 /// @brief Counts a wait for as long as it lasts, whichever way the wait ends.
 class Counted final {
 public:
+    /// @brief Counts one wait.
+    /// @param count The count of waits, which the caller guards.
     explicit Counted(std::size_t& count) noexcept : count_(count) { ++count_; }
+
+    /// @brief Counts the wait out.
     ~Counted() { --count_; }
+
     Counted(const Counted&) = delete;
     Counted& operator=(const Counted&) = delete;
 
 private:
+    /// @brief The count of waits.
     std::size_t& count_;
 };
 
@@ -127,9 +140,15 @@ private:
 /// @brief One physical reception, shared by holders of the same multiplex.
 class TunedChannelStreams::Reception final {
 public:
+    /// @brief Makes a reception that is not started.
+    /// @param tuned_to The multiplex it is for.
+    /// @param backlog The bytes a reader may leave unread.
     Reception(MultiplexKey tuned_to, std::size_t backlog) : key(tuned_to), packets(backlog) {}
+
+    /// @brief Stops the reception.
     ~Reception() { stop(); }
 
+    /// @brief Stops the stream and ends the readers.
     void stop()
     {
         if (stream) {
@@ -142,13 +161,17 @@ public:
     /// @brief Whether the tuner is being started by a thread that does not hold the lock of the opener.
     enum class Phase { starting, running };
 
+    /// @brief The multiplex the reception reads.
     MultiplexKey key;
+    /// @brief Hands the packets to the readers.
     PacketFanOut packets;
+    /// @brief The stream of the tuner; empty once stopped.
     std::unique_ptr<MultiplexStream> stream;
-    // Guarded by the opener lock.
+    /// @brief Whether the tuner is being started; guarded by the lock of the opener.
     Phase phase = Phase::running;
+    /// @brief Whether a stop came while the tuner was being started; guarded by the lock of the opener.
     bool abandoned = false;
-    // Viewer channels, oldest first; guarded by the opener lock.
+    /// @brief The viewer channels, oldest first; guarded by the lock of the opener.
     std::vector<std::uint32_t> viewers;
 };
 
@@ -157,15 +180,35 @@ public:
 /// and may call the library.
 class TunedChannelStreams::Notices final {
 public:
+    /// @brief Makes a collector for the observer of a table.
+    /// @param owner The table.
     explicit Notices(TunedChannelStreams& owner) noexcept : owner_(owner) {}
+
     Notices(const Notices&) = delete;
     Notices& operator=(const Notices&) = delete;
+
+    /// @brief Tells the observer what was collected.
     ~Notices() { flush(); }
 
+    /// @brief Collects that a recording lease was taken.
+    /// @param lease The lease.
     void lease_taken(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_taken(lease); }); }
+
+    /// @brief Collects that a recording lease was released.
+    /// @param lease The lease.
     void lease_released(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_released(lease); }); }
+
+    /// @brief Collects that a recording lease expired.
+    /// @param lease The lease.
     void lease_expired(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_expired(lease); }); }
+
+    /// @brief Collects that a reception started.
+    /// @param tuner The tuner.
     void reception_started(std::size_t tuner) { add([tuner](StreamObserver& observer) { observer.reception_started(tuner); }); }
+
+    /// @brief Collects that a reception could not start.
+    /// @param tuner The tuner.
+    /// @param error Why.
     void reception_failed(std::size_t tuner, TunerError error) { add([tuner, error](StreamObserver& observer) { observer.reception_failed(tuner, error); }); }
 
     /// @brief Tells the observer what was collected, in order, and forgets it.
@@ -182,6 +225,9 @@ public:
     }
 
 private:
+    /// @brief Collects a call of the observer, when there is an observer.
+    /// @tparam Notice A callable taking the observer.
+    /// @param notice The call.
     template <class Notice>
     void add(Notice notice)
     {
@@ -191,7 +237,11 @@ private:
     /// @brief Counts one call of the observer in progress, and wakes `retire` when the last one ends.
     class Telling final {
     public:
+        /// @brief Counts a call in progress.
+        /// @param owner The table.
         explicit Telling(TunedChannelStreams& owner) noexcept : owner_(owner) { ++owner_.telling_; }
+
+        /// @brief Counts the call out and wakes `retire` when it was the last.
         ~Telling()
         {
             if (--owner_.telling_ != 0) { return; }
@@ -202,17 +252,29 @@ private:
         Telling& operator=(const Telling&) = delete;
 
     private:
+        /// @brief The table.
         TunedChannelStreams& owner_;
     };
 
+    /// @brief The table whose observer is told.
     TunedChannelStreams& owner_;
+    /// @brief The calls collected, in order.
     std::vector<std::function<void(StreamObserver&)>> pending_;
 };
 
+/// @brief One reader of a reception, which holds the claim of a viewer or of a recording.
 class TunedChannelStreams::Stream final : public ChannelStream {
 public:
+    /// @brief What the stream holds the tuner by.
     using Claim = std::variant<Lease<ViewerClaim>, std::shared_ptr<Recording>>;
 
+    /// @brief Makes a stream and joins the readers of the reception.
+    /// @param owner The table.
+    /// @param claim What the stream holds the tuner by.
+    /// @param reception The reception it reads.
+    /// @param filter Cuts the service out of the multiplex, or null for the whole multiplex.
+    /// @param channel The channel it shows, when it is a viewer of a channel.
+    /// @param listing The filter that lists the components, if any; it is owned by `filter`.
     Stream(TunedChannelStreams& owner, Claim claim, std::shared_ptr<Reception> reception, std::unique_ptr<ServiceFilter> filter,
         std::optional<std::uint32_t> channel = std::nullopt, const ComponentFilter* listing = nullptr)
         : owner_(owner), claim_(std::move(claim)), reception_(std::move(reception)), reader_(reception_->packets.subscribe()),
@@ -221,6 +283,7 @@ public:
         if (channel_) { reception_->viewers.push_back(*channel_); }
     }
 
+    /// @brief Leaves the reception, and stops it when the stream was its last viewer.
     ~Stream() override
     {
         const std::scoped_lock lock(owner_.mutex_);
@@ -247,6 +310,7 @@ public:
         }
     }
 
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
         std::vector<std::uint8_t> bytes;
@@ -254,6 +318,7 @@ public:
         return bytes;
     }
 
+    /// @inheritdoc
     std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait) override
     {
         const auto until = Clock::now() + wait;
@@ -285,13 +350,16 @@ public:
         }
     }
 
+    /// @inheritdoc
     void interrupt() noexcept override
     {
         interrupted_ = true;
         reader_->interrupt();
     }
 
+    /// @inheritdoc
     std::vector<ListedComponent> components() const override { return listing_ != nullptr ? listing_->listed() : std::vector<ListedComponent>{}; }
+
 private:
     /// @brief Writes once that this reader was cut off, in the words of what it was reading for.
     void report_cut_off()
@@ -306,6 +374,8 @@ private:
         }
     }
 
+    /// @brief Tells whether the stream was interrupted or its tuner taken away.
+    /// @return True when the stream has to end.
     [[nodiscard]] bool revoked() const
     {
         if (interrupted_.load()) {
@@ -317,15 +387,25 @@ private:
         return std::get<std::shared_ptr<Recording>>(claim_)->released.load();
     }
 
+    /// @brief The table.
     TunedChannelStreams& owner_;
+    /// @brief What the stream holds the tuner by.
     Claim claim_;
+    /// @brief The reception it reads.
     std::shared_ptr<Reception> reception_;
+    /// @brief Its place among the readers of the reception.
     std::shared_ptr<PacketFanOut::Reader> reader_;
+    /// @brief Cuts the service out of the multiplex, or null for the whole multiplex.
     std::unique_ptr<ServiceFilter> filter_;
+    /// @brief The filter that lists the components, or null; owned by `filter_`.
     const ComponentFilter* listing_;
+    /// @brief The bytes read from the reception before the filter.
     std::vector<std::uint8_t> incoming_;
+    /// @brief Whether the stream was interrupted.
     std::atomic<bool> interrupted_{false};
+    /// @brief The channel the stream shows, when it is a viewer of a channel.
     std::optional<std::uint32_t> channel_;
+    /// @brief Whether the cut-off was already written.
     bool cut_off_reported_ = false;
 };
 

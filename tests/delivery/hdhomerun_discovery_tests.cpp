@@ -1,18 +1,21 @@
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "delivery/hdhomerun_discovery.hpp"
 #include "../hdhomerun/hdhomerun_wire_fixture.hpp"
+#include "delivery/hdhomerun_discovery.hpp"
 
 using qvn::delivery::HdHomeRunDiscovery;
 
 namespace {
 
+/// @brief The request every client broadcasts.
 const auto& any_tuner = qvn::testing::HdHomeRunWireFixture::any_tuner;
 
+/// @brief The device the cases ask.
 const HdHomeRunDiscovery device(0x10AB12CD, 1);
 
 } // namespace
@@ -69,6 +72,7 @@ TEST_CASE("An address that is empty, too long or not plain text gives no reply",
     CHECK_FALSE(device.reply("http://caff\xC3\xA8").has_value());
     CHECK_FALSE(device.reply("http://a b").has_value());
 }
+
 TEST_CASE("Discovery rejects malformed known tags and conflicting duplicate identity constraints", "[delivery][discovery]")
 {
     const qvn::testing::HdHomeRunWireFixture wire;

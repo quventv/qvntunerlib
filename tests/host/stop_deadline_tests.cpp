@@ -13,11 +13,13 @@
 using namespace std::chrono_literals;
 using qvn::host::StopDeadline;
 using qvn::testing::ManualSteadyClock;
-using Clock = std::chrono::steady_clock;
 
 namespace {
 
 /// @brief Moves the clock and waits for the watchdog to look at it again.
+/// @param clock The clock.
+/// @param by How far it moves.
+/// @return `true` when the watchdog looked again; otherwise `false`.
 bool step(ManualSteadyClock& clock, std::chrono::milliseconds by)
 {
     const auto before = clock.pauses();

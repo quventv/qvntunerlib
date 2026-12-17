@@ -1,15 +1,20 @@
-// Disable modal loader and crash dialogs in tests.
+/// @file Disables the modal loader and crash dialogs in tests.
 #if defined(_WIN32)
 #include <windows.h>
 namespace {
+
+/// @brief Sets the error mode of the process when the test program starts.
 struct NoNativeDialogs {
+    /// @brief Keeps the system from asking the person at the console.
     NoNativeDialogs() noexcept
     {
         SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     }
 };
+/// @brief The setting, made once at start.
 const NoNativeDialogs no_native_dialogs;
-}
+
+} // namespace
 #endif
 
 // Route CRT assertions and aborts to stderr.
@@ -22,7 +27,9 @@ const NoNativeDialogs no_native_dialogs;
 
 namespace {
 
+/// @brief Sends the reports of the C runtime to the error stream when the test program starts.
 struct ReportsToTheErrorStream {
+    /// @brief Sets the report modes and the abort behaviour.
     ReportsToTheErrorStream() noexcept
     {
 #if defined(_DEBUG)
@@ -35,6 +42,7 @@ struct ReportsToTheErrorStream {
     }
 };
 
+/// @brief The setting, made once at start.
 const ReportsToTheErrorStream reports_to_the_error_stream;
 
 } // namespace

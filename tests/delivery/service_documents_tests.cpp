@@ -1,15 +1,17 @@
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
-#include "delivery/service_documents.hpp"
 #include "../support/logo_images.hpp"
+#include "delivery/service_documents.hpp"
 #include "memory_logos.hpp"
 
 using namespace qvn;
@@ -22,6 +24,10 @@ namespace {
 /// @brief Holds no logo, as a line-up read before any was set.
 const application::LogoArchive logos = testing::memory_logos();
 
+/// @brief Makes the service 8572.203.1551 as the channel 5.
+/// @param details What is known of the service.
+/// @param name The name.
+/// @return The numbered service.
 NumberedService numbered(domain::ServiceDetails details, std::string name = "Rai 1")
 {
     return NumberedService{ScannedService{8572, 203, domain::ServiceId(1551), std::nullopt, std::move(name), std::nullopt, std::move(details)}, 5};

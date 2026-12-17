@@ -30,6 +30,7 @@ public:
     void uncached() const;
 
 private:
+    /// @brief The response filled.
     httplib::Response& response_;
 };
 

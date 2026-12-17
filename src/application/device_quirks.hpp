@@ -23,6 +23,8 @@ struct DeviceQuirk {
     /// @brief The delivery systems the passport must not list for this device.
     std::vector<DeliverySystem> unusable;
 
+    /// @brief Compares two quirks field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const DeviceQuirk&, const DeviceQuirk&) = default;
 };
 
@@ -65,6 +67,8 @@ struct QuirkError {
     /// @brief The fault.
     QuirkFault fault;
 
+    /// @brief Compares two errors field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const QuirkError&, const QuirkError&) noexcept = default;
 };
 
@@ -89,6 +93,7 @@ public:
 private:
     std::map<std::pair<std::uint16_t, std::uint16_t>, DeviceQuirk> quirks_;
 };
+
 /// @brief Reads a quirk table from text.
 /// @details One device for each line: `<vendor>:<product> <directive> <argument> ...`, the identifiers four hexadecimal digits each.
 /// The one directive there is, `without`, takes the systems named as in a passport (`DVB-C`, `DVB-T2`) that the device cannot tune.
@@ -117,7 +122,8 @@ public:
     /// @param table The quirks of the known devices.
     QuirkedDeviceProbe(const DeviceCapabilityProbe& inner, DeviceQuirkTable table) : inner_(inner), table_(std::move(table)) {}
 
-    /// @inheritdoc
+    /// @brief Tells whether the platform of the wrapped probe reads passports.
+    /// @return What the wrapped probe says.
     [[nodiscard]] PassportSupport support() const noexcept override { return inner_.support(); }
 
     /// @brief Reads a passport and applies the quirk of the device.

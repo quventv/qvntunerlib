@@ -1,7 +1,5 @@
-#include "../support/recording_diagnostics.hpp"
-#include "../support/recording_telemetry.hpp"
-#include "../support/section_crc.hpp"
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <map>
@@ -9,8 +7,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
+#include "../support/section_crc.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "application/network_clock.hpp"
 #include "tsDuckContext.h"
@@ -28,17 +30,28 @@ using qvn::application::GuideStore;
 
 namespace {
 
+/// @brief The bytes of a descriptor or a section.
 using Bytes = std::vector<std::uint8_t>;
 
+/// @brief The packet identifier of the event tables.
 constexpr ts::PID event_pid = 0x12;
+/// @brief The day the cases are placed on.
 const std::chrono::sys_days day = std::chrono::year(2026) / 12 / 7;
+/// @brief The instant the clock of the cases reads.
 const std::chrono::sys_seconds noon = day + 12h;
 
+/// @brief Spells a text as bytes.
+/// @param written The text.
+/// @return The bytes.
 Bytes text(std::string_view written)
 {
     return Bytes(written.begin(), written.end());
 }
 
+/// @brief Makes a short event descriptor in Italian.
+/// @param title The bytes of the title.
+/// @param description The bytes of the description.
+/// @return The descriptor.
 Bytes short_event(const Bytes& title, const Bytes& description = {})
 {
     Bytes descriptor{0x4D, static_cast<std::uint8_t>(5 + title.size() + description.size()), 'i', 't', 'a',
@@ -75,6 +88,12 @@ Bytes event(std::uint16_t id, std::initializer_list<std::uint8_t> start, std::in
 /// @brief Packetizes sections with independent PID counters.
 class Air final {
 public:
+    /// @brief Packetizes a section of events and appends its packets.
+    /// @param table The table identifier.
+    /// @param service The service.
+    /// @param events The events.
+    /// @param pid The packet identifier.
+    /// @param version The version of the section.
     void section(std::uint8_t table, std::uint16_t service, std::initializer_list<Bytes> events, ts::PID pid = event_pid,
         std::uint8_t version = 1)
     {
@@ -94,53 +113,95 @@ public:
         }
     }
 
+    /// @brief The packets, in order.
     Bytes bytes;
 
 private:
+    /// @brief The context of the packetizer.
     ts::DuckContext duck_;
+    /// @brief The continuity counter of each packet identifier.
     std::map<ts::PID, std::uint8_t> continuity_;
 };
 
 /// @brief Keeps the instants it is given.
 class SeenTimes final : public qvn::application::TimeObserver {
 public:
+    /// @inheritdoc
     void observe(std::chrono::sys_seconds network) noexcept override { seen.push_back(network); }
 
+    /// @brief The instants, in order.
     std::vector<std::chrono::sys_seconds> seen;
 };
 
 /// @brief Tells the instant it is built with.
 class FixedClock final : public qvn::application::WallClock {
 public:
+    /// @brief Takes the instant.
+    /// @param at The instant.
     explicit FixedClock(std::chrono::sys_seconds at) noexcept : at_(at) {}
+    /// @inheritdoc
     [[nodiscard]] std::chrono::sys_seconds now() const override { return at_; }
 
 private:
+    /// @brief The instant.
     std::chrono::sys_seconds at_;
 };
 
 /// @brief Holds the store, the board, the observer and the clock a reader feeds and reads.
 struct Rig {
+    /// @brief Makes the store and the clock.
+    /// @param capacity The capacity of the store.
     explicit Rig(std::size_t capacity = 64) : store(capacity, telemetry), clock(noon) {}
 
     /// @brief Gets the parts over the members.
     /// @return The parts, valid as long as this object.
     [[nodiscard]] qvn::application::ReceptionParts parts() { return {.events = store, .signal = board, .time = time, .clock = clock, .diagnostics = diagnostics}; }
 
+    /// @brief Takes the telemetry of the store.
     qvn::testing::RecordingTelemetry telemetry;
+    /// @brief The store.
     GuideStore store;
+    /// @brief The signal board.
     qvn::application::SignalBoard board{1};
+    /// @brief The observer of the time tables.
     SeenTimes time;
+    /// @brief The clock.
     FixedClock clock;
+    /// @brief The diagnostics.
     qvn::testing::RecordingDiagnostics diagnostics;
 };
 
+/// @brief Reads packets into a store.
+/// @param packets The packets.
+/// @param capacity The capacity of the store.
+/// @return The events kept.
 std::vector<GuideEvent> read(const Bytes& packets, std::size_t capacity = 64)
 {
     Rig rig(capacity);
     TsduckEventReader reader(rig.parts());
     reader.read(packets);
     return rig.store.events();
+}
+
+/// @brief Builds the packet of a short section that a time table sends.
+/// @param table The table identifier.
+/// @param payload The bytes after the three of the section header, before a loop and a checksum.
+/// @param with_crc Whether the table is a time offset table, which ends in an empty descriptor loop and a checksum.
+/// @return The packet.
+Bytes time_packet(std::uint8_t table, std::initializer_list<std::uint8_t> payload, bool with_crc)
+{
+    Bytes section{table, 0x70, 0};
+    section.insert(section.end(), payload);
+    if (with_crc) { section.insert(section.end(), {0xF0, 0x00}); }
+    section[2] = static_cast<std::uint8_t>(section.size() - 3 + (with_crc ? 4 : 0));
+    if (with_crc) {
+        const auto crc = qvn::testing::SectionCrc().of(section);
+        for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<std::uint8_t>(crc >> (24 - at * 8))); }
+    }
+    Bytes packet{0x47, 0x40, 0x14, 0x10, 0x00};
+    packet.insert(packet.end(), section.begin(), section.end());
+    packet.resize(ts::PKT_SIZE, 0xFF);
+    return packet;
 }
 
 } // namespace
@@ -434,6 +495,7 @@ TEST_CASE("A content descriptor of several pairs gives each its own genre down t
     CHECK(assembled->find("Movie/Drama") == std::string::npos);
     CHECK(assembled->find("<category>Sports</category>", sports + 1) == std::string::npos);
 }
+
 TEST_CASE("Long text in the broadcast encoding arrives as UTF-8", "[tsduck][guide][details]")
 {
     Bytes descriptors = short_event(text("T"));
@@ -447,29 +509,6 @@ TEST_CASE("Long text in the broadcast encoding arrives as UTF-8", "[tsduck][guid
     REQUIRE(events.size() == 1);
     CHECK(events[0].details.extended_description == "Citt\xC3\xA0!");
 }
-
-namespace {
-
-/// @brief Builds the packet of a short section that a time table sends.
-/// @param table The table identifier.
-/// @param payload The bytes after the three of the section header, before a loop and a checksum.
-/// @param with_crc Whether the table is a time offset table, which ends in an empty descriptor loop and a checksum.
-Bytes time_packet(std::uint8_t table, std::initializer_list<std::uint8_t> payload, bool with_crc)
-{
-    Bytes section{table, 0x70, 0};
-    section.insert(section.end(), payload);
-    if (with_crc) { section.insert(section.end(), {0xF0, 0x00}); }
-    section[2] = static_cast<std::uint8_t>(section.size() - 3 + (with_crc ? 4 : 0));
-    if (with_crc) {
-        const auto crc = qvn::testing::SectionCrc().of(section);
-        for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<std::uint8_t>(crc >> (24 - at * 8))); }
-    }
-    Bytes packet{0x47, 0x40, 0x14, 0x10, 0x00};
-    packet.insert(packet.end(), section.begin(), section.end());
-    packet.resize(ts::PKT_SIZE, 0xFF);
-    return packet;
-}
-} // namespace
 
 TEST_CASE("A time and date table gives the instant the multiplex announces", "[tsduck][guide][time]")
 {

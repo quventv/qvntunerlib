@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -15,32 +16,50 @@
 
 namespace qvn::testing::synthetic {
 
+/// @brief The size of a transport packet.
 inline constexpr std::size_t packet_size = 188;
+/// @brief The identifier the programme map travels on, unless a build says another.
 inline constexpr std::uint16_t map_pid = 0x1000;
 
-/// How one repetition of the tables is made: the version the map carries, the continuity counter its first packets start at, whether the
+/// @brief How one repetition of the tables is made: the version the map carries, the continuity counter its first packets start at, whether the
 /// map is the current one, and the identifier it travels on.
 struct Build {
+    /// @brief The version of the map.
     std::uint8_t version = 0;
+    /// @brief The continuity counter of the first packets.
     std::uint8_t first_counter = 0;
+    /// @brief Whether the map is the current one.
     bool current_next = true;
+    /// @brief The identifier the map travels on.
     std::uint16_t map = map_pid;
 };
 
+/// @brief The components of a service and the packet that carries its clock.
 struct Source {
+    /// @brief The identifier of the clock.
     std::uint16_t clock = 0;
+
+    /// @brief One component.
     struct Entry {
+        /// @brief The packet identifier.
         std::uint16_t pid;
+        /// @brief The kind: video, audio, subtitle, teletext or data.
         std::string kind;
+        /// @brief The language code, or empty.
         std::string language;
     };
+
+    /// @brief The components.
     std::vector<Entry> components;
-    // Stream types that replace those the kinds give, by pid.
+    /// @brief Stream types that replace those the kinds give, by pid.
     std::map<std::uint16_t, std::uint8_t> stream_types{};
-    // Descriptors appended to those the kinds give, by pid.
+    /// @brief Descriptors appended to those the kinds give, by pid.
     std::map<std::uint16_t, std::vector<std::uint8_t>> extra_descriptors{};
 };
 
+/// @brief Makes the descriptors of a component.
+/// @param entry The component.
+/// @return The descriptors its kind gives.
 inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
 {
     if (entry.kind == "audio") { return {0x0A, 4, static_cast<std::uint8_t>(entry.language[0]), static_cast<std::uint8_t>(entry.language[1]), static_cast<std::uint8_t>(entry.language[2]), 0}; }
@@ -49,14 +68,26 @@ inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
     return {};
 }
 
+/// @brief Gets the stream type a kind gives.
+/// @param kind The kind.
+/// @return The stream type.
 inline std::uint8_t stream_type_of(const std::string& kind) { return kind == "video" ? 0x02 : kind == "audio" ? 0x04 : kind == "data" ? 0x0B : 0x06; }
 
+/// @brief Gets the stream type of a component.
+/// @param source The source.
+/// @param entry The component.
+/// @return The stream type the source gives it, or the one its kind gives.
 inline std::uint8_t stream_type_of(const Source& source, const Source::Entry& entry)
 {
     const auto given = source.stream_types.find(entry.pid);
     return given != source.stream_types.end() ? given->second : stream_type_of(entry.kind);
 }
 
+/// @brief Cuts a payload into packets.
+/// @param out Receives the packets.
+/// @param pid The packet identifier.
+/// @param payload The payload, which starts with its pointer field.
+/// @param counter The continuity counter, advanced by each packet.
 inline void packetise(std::vector<std::uint8_t>& out, std::uint16_t pid, const std::vector<std::uint8_t>& payload, std::uint8_t& counter)
 {
     bool first = true;
@@ -73,6 +104,9 @@ inline void packetise(std::vector<std::uint8_t>& out, std::uint16_t pid, const s
     }
 }
 
+/// @brief Gives a section its length and its checksum.
+/// @param section The section, without them.
+/// @return The payload: a pointer field and the section.
 inline std::vector<std::uint8_t> section_with_crc(std::vector<std::uint8_t> section)
 {
     const auto length = section.size() - 3 + 4;
@@ -85,7 +119,10 @@ inline std::vector<std::uint8_t> section_with_crc(std::vector<std::uint8_t> sect
     return payload;
 }
 
-/// Builds the tables of a service and one packet with payload of each component, plus one with the clock on the clock pid.
+/// @brief Builds the tables of a service and one packet with payload of each component, plus one with the clock on the clock pid.
+/// @param source The service.
+/// @param build How the tables are made.
+/// @return The stream.
 inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {})
 {
     std::vector<std::uint8_t> out;
@@ -123,8 +160,14 @@ inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {
     return out;
 }
 
+/// @brief Reads the identifier of a packet.
+/// @param packet The packet.
+/// @return The identifier.
 inline std::uint16_t pid_of(const std::uint8_t* packet) { return static_cast<std::uint16_t>(((packet[1] & 0x1F) << 8) | packet[2]); }
 
+/// @brief Lists the identifiers of the packets of a stream.
+/// @param stream The stream.
+/// @return The identifiers, each as many times as it occurs.
 inline std::multiset<std::uint16_t> pids_of(const std::vector<std::uint8_t>& stream)
 {
     std::multiset<std::uint16_t> pids;
@@ -132,15 +175,23 @@ inline std::multiset<std::uint16_t> pids_of(const std::vector<std::uint8_t>& str
     return pids;
 }
 
-/// The component pids the rewritten map names, and whether its checksum holds.
+/// @brief The component pids the rewritten map names, and whether its checksum holds.
 struct ReadMap {
+    /// @brief The identifiers of the components.
     std::vector<std::uint16_t> pids;
+    /// @brief The version.
     std::uint8_t version = 0;
+    /// @brief The identifier of the clock.
     std::uint16_t clock = 0;
+    /// @brief Whether the checksum holds.
     bool crc_ok = false;
+    /// @brief Whether a map was found.
     bool found = false;
 };
 
+/// @brief Reads the programme map of a stream.
+/// @param stream The stream.
+/// @return What the map says.
 inline ReadMap map_of(const std::vector<std::uint8_t>& stream)
 {
     ReadMap read;

@@ -7,19 +7,32 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The kind of a discovery request.
 constexpr std::uint16_t discover_request = 0x0002;
+/// @brief The kind of the reply to a discovery request.
 constexpr std::uint16_t discover_reply = 0x0003;
+/// @brief The tag that names the type of device asked for.
 constexpr std::uint8_t tag_device_type = 0x01;
+/// @brief The tag that names the identifier of the device asked for.
 constexpr std::uint8_t tag_device_id = 0x02;
+/// @brief The tag that names several types of device asked for.
 constexpr std::uint8_t tag_multi_type = 0x2D;
+/// @brief The most bytes of a request.
 constexpr std::size_t maximum_request = 1460;
+/// @brief The tag that holds the number of tuners in a reply.
 constexpr std::uint8_t tag_tuner_count = 0x10;
+/// @brief The tag that holds the address of the device in a reply.
 constexpr std::uint8_t tag_base_url = 0x2A;
+/// @brief The type of a tuner device.
 constexpr std::uint32_t tuner_device_type = 0x00000001;
+/// @brief The type or the identifier that matches any.
 constexpr std::uint32_t wildcard = 0xFFFFFFFF;
+/// @brief The bytes of the header of a datagram: its kind and the length of its payload.
 constexpr std::size_t header_length = 4;
+/// @brief The bytes of the checksum that ends a datagram.
 constexpr std::size_t checksum_length = 4;
 
+/// @brief The table of the CRC-32 the protocol uses.
 constexpr std::array<std::uint32_t, 256> checksum_table = [] {
     std::array<std::uint32_t, 256> table{};
     for (std::uint32_t index = 0; index < table.size(); ++index) {
@@ -32,6 +45,9 @@ constexpr std::array<std::uint32_t, 256> checksum_table = [] {
     return table;
 }();
 
+/// @brief Computes the CRC-32 of some bytes.
+/// @param bytes The bytes.
+/// @return The checksum.
 std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
 {
     std::uint32_t crc = 0xFFFFFFFFu;
@@ -41,11 +57,17 @@ std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
     return ~crc;
 }
 
+/// @brief Reads four bytes as a number, most significant first.
+/// @param four The bytes.
+/// @return The number.
 std::uint32_t big_endian(std::span<const std::uint8_t> four) noexcept
 {
     return (std::uint32_t{four[0]} << 24) | (std::uint32_t{four[1]} << 16) | (std::uint32_t{four[2]} << 8) | four[3];
 }
 
+/// @brief Appends a number as four bytes, most significant first.
+/// @param out The bytes written so far.
+/// @param value The number.
 void put_big_endian(std::vector<std::uint8_t>& out, std::uint32_t value)
 {
     out.insert(out.end(), {static_cast<std::uint8_t>(value >> 24), static_cast<std::uint8_t>(value >> 16),
@@ -107,9 +129,13 @@ public:
 
     /// @brief Tells whether the request asks for a tuner and for this device or any.
     /// @param own The identifier of the device.
+    /// @return True when it does.
     [[nodiscard]] bool is_for(std::uint32_t own) const noexcept { return has_type_ && matches_type_ && (device_id_ == wildcard || device_id_ == own); }
 
 private:
+    /// @brief Takes a tag that names types of device.
+    /// @param tag The tag.
+    /// @return `false` when the tag is repeated or has a length it may not have.
     bool take_types(const Tag& tag) noexcept
     {
         const auto length = tag.value.size();
@@ -122,6 +148,9 @@ private:
         return true;
     }
 
+    /// @brief Takes the tag that names a device.
+    /// @param tag The tag.
+    /// @return `false` when the tag is repeated or has a length it may not have.
     bool take_id(const Tag& tag) noexcept
     {
         if (has_id_ || tag.value.size() != 4) { return false; }
@@ -130,11 +159,16 @@ private:
         return true;
     }
 
+    /// @brief Whether a tag named types.
     bool has_type_ = false;
+    /// @brief Whether one of the types is a tuner or the wildcard.
     bool matches_type_ = false;
+    /// @brief Whether a tag named a device.
     bool has_id_ = false;
+    /// @brief The device asked for, or the wildcard.
     std::uint32_t device_id_ = wildcard;
 };
+
 } // namespace
 
 HdHomeRunDiscovery::HdHomeRunDiscovery(std::uint32_t device_id, std::uint8_t tuner_count) noexcept
@@ -155,6 +189,7 @@ bool HdHomeRunDiscovery::answers(std::span<const std::uint8_t> datagram) const n
     // Refuse an incomplete trailing tag.
     return tags->empty() && request.is_for(device_id_);
 }
+
 std::optional<std::vector<std::uint8_t>> HdHomeRunDiscovery::reply(std::string_view base_url) const
 {
     const bool plain = std::ranges::all_of(base_url, [](char each) { return each > 0x20 && each < 0x7F; });

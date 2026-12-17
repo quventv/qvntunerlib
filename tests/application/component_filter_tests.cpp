@@ -20,9 +20,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
-#include "application/component_filter.hpp"
 #include "../support/allocation_counter.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/component_filter.hpp"
 #include "synthetic_service.hpp"
 
 using namespace qvn::application;
@@ -30,12 +30,16 @@ using namespace qvn::testing::synthetic;
 
 namespace {
 
-
+/// @brief A filter that keeps every packet.
 class PassThrough final : public ServiceFilter {
 public:
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override { kept.insert(kept.end(), packets.begin(), packets.end()); }
 };
 
+/// @brief Reads a source of the shared file of cases.
+/// @param json The source.
+/// @return The source.
 Source source_of(const nlohmann::json& json)
 {
     Source source;
@@ -46,6 +50,9 @@ Source source_of(const nlohmann::json& json)
     return source;
 }
 
+/// @brief Reads the picks of a selection.
+/// @param text The selection; empty for every component.
+/// @return The picks.
 ComponentPicks picks_of(const std::string& text)
 {
     if (text.empty()) { return {}; }
@@ -54,12 +61,18 @@ ComponentPicks picks_of(const std::string& text)
     return *picks;
 }
 
+/// @brief Reads the shared file of cases.
+/// @return The cases.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/componentCases.json");
     return nlohmann::json::parse(file);
 }
 
+/// @brief Feeds a stream to a filter.
+/// @param filter The filter.
+/// @param stream The packets.
+/// @return The packets the filter kept.
 std::vector<std::uint8_t> run(ComponentFilter& filter, const std::vector<std::uint8_t>& stream)
 {
     std::vector<std::uint8_t> kept;
@@ -197,7 +210,9 @@ TEST_CASE("Listing the components while another thread feeds the filter is safe"
 
 namespace {
 
-/// Finds the first packet of the map and gives the offset of its first byte.
+/// @brief Finds the first packet of the map.
+/// @param stream The packets.
+/// @return The offset of its first byte.
 std::size_t map_packet(const std::vector<std::uint8_t>& stream)
 {
     for (std::size_t at = 0; at + packet_size <= stream.size(); at += packet_size) {
@@ -207,6 +222,9 @@ std::size_t map_packet(const std::vector<std::uint8_t>& stream)
     return 0;
 }
 
+/// @brief Counts the warnings a diagnostics port took.
+/// @param diagnostics The port.
+/// @return The count.
 std::size_t warnings_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 {
     std::size_t count = 0;
@@ -343,6 +361,7 @@ TEST_CASE("Whatever bytes are damaged, the filter emits whole packets, never a m
         }
     }
 }
+
 TEST_CASE("A map that ends in the packet where the next one begins is read, and the next one with it", "[component][hostile]")
 {
     Source big;
@@ -503,6 +522,11 @@ TEST_CASE("Ten thousand packets of components that are dropped or kept make no a
 namespace {
 
 /// @brief Makes the packets of a table of programmes that lists the entries given, each a programme and its map identifier.
+/// @param entries The programmes and their map identifiers.
+/// @param counter The continuity counter of the first packet.
+/// @param current The byte that says whether the table is current.
+/// @param stray How many bytes of padding follow the entries.
+/// @return The packets.
 std::vector<std::uint8_t> programmes_with(std::initializer_list<std::pair<std::uint16_t, std::uint16_t>> entries, std::uint8_t counter = 0, std::uint8_t current = 0xC1,
     std::size_t stray = 0)
 {
@@ -518,6 +542,9 @@ std::vector<std::uint8_t> programmes_with(std::initializer_list<std::pair<std::u
 }
 
 /// @brief Makes a stream whose table of programmes is the one given.
+/// @param stream The stream, whose first packet is its table of programmes.
+/// @param programmes The packets of the table.
+/// @return The stream with the table replaced.
 std::vector<std::uint8_t> with_programmes(const std::vector<std::uint8_t>& stream, const std::vector<std::uint8_t>& programmes)
 {
     std::vector<std::uint8_t> replaced = programmes;
@@ -643,7 +670,11 @@ TEST_CASE("The time of a packet through the filter, kept, dropped and passed who
 
 namespace {
 
-/// Repeats the tables with the map moving between two sources, one damaged map among them.
+/// @brief Repeats the tables with the map moving between two sources, one damaged map among them.
+/// @param before The first source.
+/// @param after The second source.
+/// @param rounds How many streams to make.
+/// @return The streams.
 std::vector<std::vector<std::uint8_t>> rotating_streams(const Source& before, const Source& after, std::size_t rounds)
 {
     std::vector<std::vector<std::uint8_t>> streams;
@@ -657,6 +688,10 @@ std::vector<std::vector<std::uint8_t>> rotating_streams(const Source& before, co
     return streams;
 }
 
+/// @brief Feeds streams to a filter, one after the other.
+/// @param filter The filter.
+/// @param streams The streams.
+/// @return The packets the filter kept.
 std::vector<std::uint8_t> feed_all(ComponentFilter& filter, const std::vector<std::vector<std::uint8_t>>& streams)
 {
     std::vector<std::uint8_t> kept;
@@ -664,6 +699,9 @@ std::vector<std::uint8_t> feed_all(ComponentFilter& filter, const std::vector<st
     return kept;
 }
 
+/// @brief Lists the identifiers of the components a filter lists.
+/// @param filter The filter.
+/// @return The identifiers.
 std::vector<std::uint16_t> pids_listed(const ComponentFilter& filter)
 {
     std::vector<std::uint16_t> pids;

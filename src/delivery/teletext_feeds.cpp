@@ -11,6 +11,9 @@ namespace qvn::delivery {
 namespace {
 
 /// @brief Writes one named event of a stream.
+/// @param name The name of the event.
+/// @param data The data.
+/// @return The frame.
 std::string event_of(std::string_view name, std::string_view data)
 {
     return ServerSentEvents().event(name, data);

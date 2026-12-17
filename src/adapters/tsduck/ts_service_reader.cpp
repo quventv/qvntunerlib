@@ -23,7 +23,9 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief The PID of the network information table.
 constexpr ts::PID network_pid = 0x0010;
+/// @brief The PID of the service description table.
 constexpr ts::PID description_pid = 0x0011;
 
 static_assert(domain::transport_packet_size == ts::PKT_SIZE);
@@ -33,20 +35,27 @@ static_assert(domain::transport_packet_size == ts::PKT_SIZE);
 /// @brief Collects service tables and network channel numbers.
 class TsServiceReader::Tables final : private ts::TableHandlerInterface {
 public:
+    /// @brief Makes the collector, listening to the network and description PIDs.
     Tables() : demux_(duck_, this), programmes_(duck_)
     {
         demux_.addPID(network_pid);
         demux_.addPID(description_pid);
     }
 
+    /// @brief Gives a packet to the demultiplexer and to the programme maps.
+    /// @param packet The packet.
     void feed(const ts::TSPacket& packet)
     {
         demux_.feedPacket(packet);
         programmes_.feed(packet);
     }
 
+    /// @brief Tells whether the description table, the channel numbers and the programme maps are in.
+    /// @return True when they are.
     [[nodiscard]] bool complete() const noexcept { return described_.has_value() && channels_.seen() && programmes_.complete(); }
 
+    /// @brief Gets the services with their channel numbers and descriptions.
+    /// @return The services, or nothing while no description table was read.
     [[nodiscard]] std::optional<std::vector<application::ScannedService>> services()
     {
         if (!described_) {
@@ -68,6 +77,7 @@ public:
     }
 
 private:
+    /// @inheritdoc
     void handleTable(ts::SectionDemux&, const ts::BinaryTable& table) override
     {
         if (table.tableId() == ts::TID_SDT_ACT) {
@@ -77,6 +87,8 @@ private:
         }
     }
 
+    /// @brief Takes the services a description table lists.
+    /// @param table The table; an invalid one is passed over.
     void describe(std::shared_ptr<const ts::SDT> table)
     {
         if (!table->isValid()) {
@@ -98,7 +110,6 @@ private:
     std::optional<std::vector<application::ScannedService>> described_;
     ChannelNumbers channels_;
 };
-
 
 TsServiceReader::TsServiceReader() : tables_(std::make_unique<Tables>()) {}
 

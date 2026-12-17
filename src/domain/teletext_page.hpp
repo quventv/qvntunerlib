@@ -37,13 +37,18 @@ public:
     [[nodiscard]] constexpr std::uint16_t value() const noexcept { return value_; }
 
     /// @brief Compares two pages by number.
+    /// @return `true` if both hold the same number; otherwise, `false`.
     [[nodiscard]] friend constexpr bool operator==(const TeletextPage&, const TeletextPage&) noexcept = default;
 
 private:
+    /// @brief Marks a constructor that takes a value already checked.
     struct Checked {};
 
+    /// @brief Holds a value already checked.
+    /// @param value The value, from 100 to 899.
     constexpr TeletextPage(Checked, std::uint16_t value) noexcept : value_(value) {}
 
+    /// @brief The number.
     std::uint16_t value_;
 };
 

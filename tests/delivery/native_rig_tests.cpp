@@ -4,6 +4,7 @@
 #include <regex>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -14,8 +15,11 @@ namespace {
 
 using qvn::delivery::testing::NativeRig;
 
+/// @brief A method and a path.
 struct Route {
+    /// @brief The method.
     std::string method;
+    /// @brief The path.
     std::string path;
 };
 

@@ -66,6 +66,8 @@ public:
     }
 
 private:
+    /// @brief Writes a carrier group that gave no services: at Debug without signal, at Warning for any other cause but a stop.
+    /// @param issue The group and why it failed.
     void skipped(const ScanIssue& issue) const noexcept
     {
         const auto hertz = issue.multiplex.frequency.hertz();

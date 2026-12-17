@@ -17,39 +17,51 @@ using adapters::StreamEntry;
 
 namespace {
 
+/// @brief Bytes of a descriptor loop.
 using Bytes = std::vector<std::uint8_t>;
 
 /// @brief Names a component in one line, so a case compares whole components.
 class Text final : public domain::ServiceComponentVisitor<std::string> {
 public:
+    /// @inheritdoc
     std::string visit(const domain::VideoComponent& component) override
     {
         return "video " + number(component.pid()) + " " + number(static_cast<int>(component.codec()));
     }
+    /// @inheritdoc
     std::string visit(const domain::AudioComponent& component) override
     {
         return "audio " + number(component.pid()) + " " + number(static_cast<int>(component.codec())) + " '" + component.language().text() +
             "' " + number(static_cast<int>(component.purpose()));
     }
+    /// @inheritdoc
     std::string visit(const domain::SubtitleComponent& component) override
     {
         return "subtitle " + number(component.pid()) + " '" + component.language().text() + "' " + number(static_cast<int>(component.style())) + " " +
             number(component.composition_page()) + " " + number(component.ancillary_page());
     }
+    /// @inheritdoc
     std::string visit(const domain::TeletextComponent& component) override
     {
         return "teletext " + number(component.pid()) + " '" + component.language().text() + "' " + number(static_cast<int>(component.purpose())) +
             " " + number(component.page());
     }
+    /// @inheritdoc
     std::string visit(const domain::DataComponent& component) override
     {
         return "data " + number(component.pid()) + " " + number(component.stream_type());
     }
 
 private:
+    /// @brief Writes a number.
+    /// @param value The number.
+    /// @return Its digits.
     static std::string number(int value) { return std::to_string(value); }
 };
 
+/// @brief Names the components of a reading.
+/// @param reading The reading.
+/// @return One line for each component.
 std::vector<std::string> texts(const adapters::StreamReading& reading)
 {
     std::vector<std::string> listed;
@@ -61,21 +73,37 @@ std::vector<std::string> texts(const adapters::StreamReading& reading)
 /// @brief Owns a descriptor loop built from bytes and the views over it.
 class Loop final {
 public:
+    /// @brief Takes the bytes of a loop.
+    /// @param bytes The loop.
     explicit Loop(Bytes bytes) : bytes_(std::move(bytes)), split_(adapters::split_descriptors(bytes_)) {}
+    /// @brief Joins descriptors into a loop.
+    /// @param descriptors The descriptors, each with its tag and length.
     Loop(std::initializer_list<Bytes> descriptors) : Loop(join(descriptors)) {}
+    /// @brief Reaches the descriptors.
+    /// @return The views over the descriptors.
     [[nodiscard]] std::span<const DescriptorView> views() const { return split_.descriptors; }
 
 private:
+    /// @brief Joins descriptors into one run of bytes.
+    /// @param descriptors The descriptors.
+    /// @return The loop.
     static Bytes join(std::initializer_list<Bytes> descriptors)
     {
         Bytes all;
         for (const auto& each : descriptors) { all.insert(all.end(), each.begin(), each.end()); }
         return all;
     }
+
+    /// @brief The loop.
     Bytes bytes_;
+    /// @brief The loop split into descriptors.
     adapters::DescriptorSplit split_;
 };
 
+/// @brief Builds a descriptor.
+/// @param tag The tag.
+/// @param body The body.
+/// @return The tag, the length and the body.
 Bytes descriptor(std::uint8_t tag, const Bytes& body)
 {
     Bytes bytes{tag, static_cast<std::uint8_t>(body.size())};
@@ -83,8 +111,17 @@ Bytes descriptor(std::uint8_t tag, const Bytes& body)
     return bytes;
 }
 
+/// @brief Builds a language entry.
+/// @param code The three letters of the language.
+/// @param type The audio type.
+/// @return The entry.
 Bytes language(const char* code, std::uint8_t type) { return {static_cast<std::uint8_t>(code[0]), static_cast<std::uint8_t>(code[1]), static_cast<std::uint8_t>(code[2]), type}; }
 
+/// @brief Reads the stream of an entry.
+/// @param pid The packet identifier.
+/// @param stream_type The stream type.
+/// @param loop The descriptors of the stream.
+/// @return The reading.
 adapters::StreamReading read(std::uint16_t pid, std::uint8_t stream_type, const Loop& loop)
 {
     return StreamComponentReader().read(StreamEntry{pid, stream_type, loop.views()});
@@ -94,7 +131,13 @@ adapters::StreamReading read(std::uint16_t pid, std::uint8_t stream_type, const 
 
 TEST_CASE("A video stream type names its codec and nothing else", "[tsduck][component]")
 {
-    struct Row { std::uint8_t type; int codec; };
+    /// @brief A stream type and the codec it names.
+    struct Row {
+        /// @brief The stream type.
+        std::uint8_t type;
+        /// @brief The number of the codec.
+        int codec;
+    };
     for (const auto& row : {Row{0x01, 0}, Row{0x02, 0}, Row{0x1B, 1}, Row{0x24, 2}, Row{0x33, 3}}) {
         CAPTURE(row.type);
         const auto reading = read(0x100, row.type, Loop{});
@@ -122,8 +165,13 @@ TEST_CASE("An audio stream without a language descriptor still has one component
 
 TEST_CASE("A stream type the classifier names as a picture or a sound is read as one, with a codec the type does not name left unrecognised", "[tsduck][component]")
 {
-    struct Row { std::uint8_t type; const char* text; };
-    // The numbers are those of the codec enumerations.
+    /// @brief A stream type and the line its component reads as; the numbers are those of the codec enumerations.
+    struct Row {
+        /// @brief The stream type.
+        std::uint8_t type;
+        /// @brief The line.
+        const char* text;
+    };
     for (const auto& row : {Row{0x10, "video 256 4"}, Row{0x20, "video 256 4"}, Row{0x21, "video 256 4"}, Row{0x32, "video 256 4"}, Row{0x42, "video 256 4"}}) {
         CAPTURE(row.type);
         CHECK(texts(read(0x100, row.type, Loop{})) == std::vector<std::string>{row.text});
@@ -165,7 +213,15 @@ TEST_CASE("A language descriptor with a partial entry skips that entry and keeps
 
 TEST_CASE("A private stream takes its sound coding from the descriptor that names it, in any order", "[tsduck][component]")
 {
-    struct Row { std::uint8_t tag; Bytes body; int codec; };
+    /// @brief A descriptor that names a sound coding.
+    struct Row {
+        /// @brief The tag.
+        std::uint8_t tag;
+        /// @brief The body.
+        Bytes body;
+        /// @brief The number of the codec.
+        int codec;
+    };
     for (const auto& row : {Row{0x6A, {}, 2}, Row{0x7A, {}, 3}, Row{0x7C, {}, 1}, Row{0x7B, {}, 5}, Row{0x7F, {0x15}, 4}}) {
         CAPTURE(row.tag);
         const Loop before{descriptor(row.tag, row.body), descriptor(0x0A, language("deu", 0))};

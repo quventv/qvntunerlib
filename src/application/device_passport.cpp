@@ -8,12 +8,18 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief Tells whether a character ends the model name of a driver text.
+/// @param each The character.
+/// @return True for a path or brace character.
 bool ends_name(unsigned char each) noexcept
 {
     constexpr std::string_view enders = "\\/#{}:";
     return enders.contains(static_cast<char>(each));
 }
 
+/// @brief Tells whether a character may stay in a model name.
+/// @param each The character.
+/// @return True for a letter, a digit and `.-_+()`.
 bool is_kept(unsigned char each) noexcept
 {
     constexpr std::string_view punctuation = ".-_+()";
@@ -21,6 +27,9 @@ bool is_kept(unsigned char each) noexcept
            punctuation.contains(static_cast<char>(each));
 }
 
+/// @brief Tells whether a character is a decimal digit.
+/// @param each The character.
+/// @return True for 0 to 9.
 bool is_digit(char each) noexcept
 {
     return each >= '0' && each <= '9';

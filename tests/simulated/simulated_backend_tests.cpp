@@ -1,14 +1,18 @@
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/quiet_parts.hpp"
+#include "../support/recording_telemetry.hpp"
 #include "adapters/simulated/simulated_backend.hpp"
 #include "application/guide_store.hpp"
 #include "application/signal_board.hpp"
-#include "../support/quiet_parts.hpp"
-#include "../support/recording_telemetry.hpp"
 #include "simulated_fixtures.hpp"
 
 using namespace qvn;
@@ -21,13 +25,19 @@ using testing::passport_of;
 
 namespace {
 
+/// @brief The frequency of the carrier of the cases.
 constexpr std::uint64_t channel = 546'000'000;
 
+/// @brief Makes a terrestrial multiplex.
+/// @param at The frequency.
+/// @return The multiplex.
 domain::TerrestrialMultiplex mux(std::uint64_t at = channel)
 {
     return domain::TerrestrialMultiplex(hertz(at), 8'000'000, std::nullopt);
 }
 
+/// @brief Makes a backend of a terrestrial tuner and a cable tuner.
+/// @return The backend.
 std::unique_ptr<SimulatedBackend> two_tuners()
 {
     auto first = passport_of(DeliverySystem::dvb_t);
@@ -193,6 +203,7 @@ TEST_CASE("Two carriers on one frequency are refused by the backend", "[simulate
     REQUIRE_FALSE(made.has_value());
     CHECK(made.error() == SimulationFault::duplicate_carrier);
 }
+
 TEST_CASE("Two devices of one model are told apart by position and one of its own model is not", "[simulated][backend]")
 {
     const auto backend = testing::backend_of({passport_of(DeliverySystem::dvb_t), passport_of(DeliverySystem::dvb_t), [] {

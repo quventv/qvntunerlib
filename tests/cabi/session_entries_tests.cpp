@@ -1,10 +1,12 @@
 #include <atomic>
-#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -13,20 +15,31 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "../support/logo_images.hpp"
 #include "../support/eventually.hpp"
+#include "../support/logo_images.hpp"
 #include "fixtures.hpp"
 
-using namespace std::chrono_literals;
 using qvn::cabi::testing::open_handle;
 using qvn::cabi::testing::three_channels;
 
 namespace {
 
+/// @brief Makes the state of a fake backend.
+/// @return The state.
 std::shared_ptr<qvn::testing::FakeBackendState> new_state()
 {
     return std::make_shared<qvn::testing::FakeBackendState>();
 }
+
+/// @brief Makes a PNG image of a size.
+/// @param size The size in bytes.
+/// @return The image.
+std::vector<uint8_t> logo_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::png, size, 0x22); }
+
+/// @brief Makes a JPEG image of a size.
+/// @param size The size in bytes.
+/// @return The image.
+std::vector<uint8_t> jpeg_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::jpeg, size, 0x22); }
 
 } // namespace
 
@@ -260,12 +273,6 @@ TEST_CASE("A session that threw in a role answers with the status of the C++ int
     CHECK(qvn_session_open_channel(session.get(), 3, &stream) == QVN_STATUS_TUNER_FAILED);
     CHECK(stream == nullptr);
 }
-namespace {
-
-std::vector<uint8_t> logo_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::png, size, 0x22); }
-std::vector<uint8_t> jpeg_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::jpeg, size, 0x22); }
-
-} // namespace
 
 TEST_CASE("A logo is set by identity, read back as a snapshot and shown by the channel that carries it", "[cabi][session][logo]")
 {
@@ -368,6 +375,7 @@ TEST_CASE("A logo record is refused for a structure smaller than its first versi
     CHECK(qvn_logo_get_info(logo, &exact) == QVN_STATUS_OK);
     qvn_logo_destroy(logo);
 }
+
 TEST_CASE("The plans of a session are a snapshot with the countries and the systems of each", "[cabi][session][plans]")
 {
     const auto session = open_handle(new_state());

@@ -42,12 +42,23 @@ class SatIpStatus final {
         std::pair{End::idle, QVN_SI_IDLE}, std::pair{End::source_ended, QVN_SI_SOURCE_ENDED},
         std::pair{End::too_slow, QVN_SI_TOO_SLOW}};
 
+    /// @brief Maps a role to its wire code through a table.
+    /// @param table The role and wire pairs.
+    /// @param value The role.
+    /// @param fallback The code for a role the table lacks.
+    /// @return The wire code.
     template<ScopedStatus Role, std::size_t N>
     [[nodiscard]] std::int32_t encode(const std::array<std::pair<Role, Wire>, N>& table, Role value, Wire fallback) const noexcept
     {
         return map_status(table, value, fallback, [](Role) {});
     }
 
+    /// @brief Maps a wire code to its role through a table, reporting an unknown code once.
+    /// @param table The role and wire pairs.
+    /// @param status The wire code.
+    /// @param fallback The role for an unknown code.
+    /// @param logger Where the unknown code is reported, or null.
+    /// @return The role.
     template<ScopedStatus Role, std::size_t N>
     [[nodiscard]] Role decode(const std::array<std::pair<Role, Wire>, N>& table, std::int32_t status, Role fallback, spdlog::logger* logger) const noexcept
     {

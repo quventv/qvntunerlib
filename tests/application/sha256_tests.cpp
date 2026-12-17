@@ -16,6 +16,9 @@ using qvn::application::Sha256;
 
 namespace {
 
+/// @brief Makes the bytes of a text.
+/// @param text The text.
+/// @return The bytes.
 std::vector<std::byte> bytes_of(std::string_view text)
 {
     std::vector<std::byte> bytes;
@@ -23,6 +26,9 @@ std::vector<std::byte> bytes_of(std::string_view text)
     return bytes;
 }
 
+/// @brief Writes a digest in hexadecimal.
+/// @param digest The digest.
+/// @return The text, in lower case.
 std::string hex_of(const Sha256::Digest& digest)
 {
     std::string text;
@@ -30,9 +36,15 @@ std::string hex_of(const Sha256::Digest& digest)
     return text;
 }
 
+/// @brief Digests a text.
+/// @param text The text.
+/// @return The digest in hexadecimal.
 std::string digest_of(std::string_view text) { return hex_of(Sha256::of(bytes_of(text))); }
 
 /// @brief Digests bytes given in pieces of a size, the last one shorter.
+/// @param bytes The bytes.
+/// @param piece The size of a piece.
+/// @return The digest in hexadecimal.
 std::string digest_in_pieces(std::span<const std::byte> bytes, std::size_t piece)
 {
     Sha256 digest;

@@ -43,7 +43,11 @@ public:
 private:
     /// @brief Hashes a stored word and a looked-up view alike.
     struct Hash {
+        /// @brief Lets a set look a word up by view, with no string made.
         using is_transparent = void;
+        /// @brief Hashes a word.
+        /// @param word The word.
+        /// @return The hash.
         [[nodiscard]] std::size_t operator()(std::string_view word) const noexcept { return std::hash<std::string_view>{}(word); }
     };
 
@@ -78,6 +82,7 @@ private:
     /// @return The joined text.
     [[nodiscard]] std::string joined(const GuideEvent& event);
 
+    /// @brief The whole words the events of the guide hold, in small letters.
     std::unordered_set<std::string, Hash, std::equal_to<>> words_;
     Diagnostics& diagnostics_;
     Tally tally_;

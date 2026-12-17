@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <span>
@@ -20,8 +21,8 @@
 #include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/logo_archive.hpp"
-#include "application/silent_diagnostics.hpp"
 #include "application/sha256.hpp"
+#include "application/silent_diagnostics.hpp"
 
 namespace {
 
@@ -32,23 +33,47 @@ using application::LogoKinds;
 
 using qvn::testing::LogoImage;
 
+/// @brief Makes an image that starts with the bytes given.
+/// @param head The first bytes.
+/// @param size The size of the image; the head alone when zero.
+/// @return The image.
 std::vector<std::byte> image(std::initializer_list<std::uint8_t> head, std::size_t size = 0) { return qvn::testing::image_with_head(head, size); }
+
+/// @brief Makes a PNG.
+/// @param size The size in bytes.
+/// @return The image.
 std::vector<std::byte> png(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::png, size); }
+
+/// @brief Makes a JPEG.
+/// @param size The size in bytes.
+/// @return The image.
 std::vector<std::byte> jpeg(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::jpeg, size); }
+
+/// @brief Makes a WebP.
+/// @param size The size in bytes.
+/// @return The image.
 std::vector<std::byte> webp(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::webp, size); }
 
+/// @brief Makes the identity of a service of the network 8572.
+/// @param number The service identifier.
+/// @return The identity.
 domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
 
 /// @brief A storage that fails on demand and counts what it is asked.
 class FlakyStorage final : public application::LogoStorage {
 public:
+    /// @brief Makes the storage.
+    /// @param held The logos it lists.
     explicit FlakyStorage(std::vector<application::LogoEntry> held = {}) : held_(std::move(held)) {}
 
+    /// @inheritdoc
     std::expected<std::vector<application::LogoEntry>, LogoError> list() const override
     {
         if (list_fails) { return std::unexpected(LogoError::storage); }
         return held_;
     }
+
+    /// @inheritdoc
     std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
     {
         ++reads;
@@ -58,11 +83,13 @@ public:
         const auto entry = std::ranges::find_if(held_, [&](const application::LogoEntry& held) { return held.service == identity && held.kind == kind; });
         return entry == held_.end() ? png(40) : image_of(entry->kind, entry->size);
     }
+    /// @inheritdoc
     std::expected<void, LogoError> write(const domain::ServiceIdentity&, LogoKind, std::span<const std::byte>) override
     {
         if (write_fails) { return std::unexpected(LogoError::storage); }
         return {};
     }
+    /// @inheritdoc
     std::expected<void, LogoError> remove(const domain::ServiceIdentity&) override
     {
         if (remove_fails) { return std::unexpected(LogoError::storage); }
@@ -70,6 +97,10 @@ public:
         return {};
     }
 
+    /// @brief Makes an image of a format.
+    /// @param kind The format.
+    /// @param size The size in bytes.
+    /// @return The image.
     static std::vector<std::byte> image_of(LogoKind kind, std::size_t size)
     {
         switch (kind) {
@@ -80,24 +111,38 @@ public:
         std::unreachable();
     }
 
+    /// @brief Whether listing fails.
     bool list_fails = false;
+    /// @brief Whether reading fails.
     bool read_fails = false;
+    /// @brief Whether writing fails.
     bool write_fails = false;
+    /// @brief Whether removing fails.
     bool remove_fails = false;
+    /// @brief Whether the files are gone.
     bool vanished = false;
+    /// @brief The reads made.
     mutable std::atomic<int> reads{0};
 
 private:
+    /// @brief The logos it lists.
     std::vector<application::LogoEntry> held_;
 };
 
 /// @brief A storage that holds the read of one service until a case lets it go, so that the case can ask other questions meanwhile.
 class GatedStorage final : public application::LogoStorage {
 public:
+    /// @brief Makes the storage.
+    /// @param gated The service whose read waits.
     explicit GatedStorage(domain::ServiceIdentity gated) : gated_(gated), released_(release_.get_future().share()) {}
+
+    /// @brief Lets the waiting read go.
     ~GatedStorage() override { let_go(); }
 
+    /// @inheritdoc
     std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner_.list(); }
+
+    /// @inheritdoc
     std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& service, LogoKind kind) const override
     {
         // Only the first read waits.
@@ -107,7 +152,10 @@ public:
         }
         return inner_.read(service, kind);
     }
+    /// @inheritdoc
     std::expected<void, LogoError> write(const domain::ServiceIdentity& service, LogoKind kind, std::span<const std::byte> image) override { return inner_.write(service, kind, image); }
+
+    /// @inheritdoc
     std::expected<void, LogoError> remove(const domain::ServiceIdentity& service) override { return inner_.remove(service); }
 
     /// @brief Makes the next read of the gated service wait.
@@ -116,46 +164,71 @@ public:
     /// @brief Lets the waiting read go.
     void let_go() { if (!let_go_) { let_go_ = true; release_.set_value(); } }
 
+    /// @brief The storage the reads go to.
     application::MemoryLogoStorage inner_;
 
 private:
+    /// @brief The service whose read waits.
     domain::ServiceIdentity gated_;
+    /// @brief Whether the next read of the gated service waits.
     mutable std::atomic<bool> armed_{false};
+    /// @brief Whether the waiting read was let go.
     bool let_go_ = false;
+    /// @brief Set when a read waits.
     mutable std::promise<void> entered_;
+    /// @brief Set to let the waiting read go.
     std::promise<void> release_;
+    /// @brief The future of `release_`.
     std::shared_future<void> released_;
 };
 
 /// @brief A storage over memory that counts the images it reads and may be changed behind the archive.
 class CountingStorage final : public application::LogoStorage {
 public:
+    /// @inheritdoc
     std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner.list(); }
+
+    /// @inheritdoc
     std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
     {
         ++reads;
         return inner.read(identity, kind);
     }
+
+    /// @inheritdoc
     std::expected<void, LogoError> write(const domain::ServiceIdentity& identity, LogoKind kind, std::span<const std::byte> bytes) override { return inner.write(identity, kind, bytes); }
+
+    /// @inheritdoc
     std::expected<void, LogoError> remove(const domain::ServiceIdentity& identity) override { return inner.remove(identity); }
 
+    /// @brief The storage the calls go to.
     application::MemoryLogoStorage inner;
+    /// @brief The reads made.
     mutable std::atomic<int> reads{0};
 };
 
 /// @brief A storage over memory that runs a hook before each read, which may replace the logo through the archive.
 class HookedStorage final : public application::LogoStorage {
 public:
+    /// @inheritdoc
     std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner.list(); }
+
+    /// @inheritdoc
     std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
     {
         if (before_read) { before_read(); }
         return inner.read(identity, kind);
     }
+
+    /// @inheritdoc
     std::expected<void, LogoError> write(const domain::ServiceIdentity& identity, LogoKind kind, std::span<const std::byte> bytes) override { return inner.write(identity, kind, bytes); }
+
+    /// @inheritdoc
     std::expected<void, LogoError> remove(const domain::ServiceIdentity& identity) override { return inner.remove(identity); }
 
+    /// @brief The storage the calls go to.
     application::MemoryLogoStorage inner;
+    /// @brief Runs before each read.
     std::function<void()> before_read;
 };
 
@@ -440,6 +513,7 @@ TEST_CASE("Readers and writers on one archive never see half a logo", "[logo][co
 
     CHECK(torn == 0);
 }
+
 TEST_CASE("The archive writes what it keeps at Info, what it refuses at Debug and every fault of its storage at Warning, with no identity or path", "[logo][logging]")
 {
     auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
@@ -500,6 +574,7 @@ TEST_CASE("The version a read gave is kept, so a later question about the logo r
     CHECK(archive.info(service(1))->version == first->info.version);
     CHECK(flaky->reads == 2);
 }
+
 TEST_CASE("An archive of the most logos a catalogue holds opens without reading one image and still knows that it is full", "[logo][performance]")
 {
     auto storage = std::make_unique<CountingStorage>();

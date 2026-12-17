@@ -38,9 +38,13 @@ public:
     [[nodiscard]] constexpr unsigned admitted() const noexcept { return admitted_; }
 
 private:
+    /// @brief The events admitted in one window.
     unsigned limit_;
+    /// @brief The length of a window.
     Clock::duration length_;
+    /// @brief The instant the present window opened, or nothing before the first event.
     std::optional<MonotonicMark> opened_;
+    /// @brief The events admitted in the present window.
     unsigned admitted_ = 0;
 };
 

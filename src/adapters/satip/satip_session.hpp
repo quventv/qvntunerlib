@@ -52,6 +52,7 @@ public:
 
 private:
     class Connection;
+    /// @brief Warns of the frames dropped since the last warning, when the interval has passed.
     void report_dropped_frames();
 
     std::unique_ptr<Connection> connection_;

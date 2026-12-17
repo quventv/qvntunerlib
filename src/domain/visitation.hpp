@@ -26,6 +26,9 @@ public:
     virtual Result visit(const Kind& element) = 0;
 };
 
+/// @brief Answers one question about an element of a family, once per kind.
+/// @tparam Result The type of the answer.
+/// @tparam List The kinds of the family, as a `KindList`.
 template <std::movable Result, typename List>
 class Visitor;
 
@@ -51,6 +54,8 @@ public:
     virtual void on(const Kind& element) const = 0;
 };
 
+/// @brief Is an element of a closed family.
+/// @tparam List The kinds of the family, as a `KindList`.
 template <typename List>
 class Visitable;
 
@@ -91,15 +96,22 @@ protected:
     virtual void dispatch_to(const DispatchBase& dispatch) const = 0;
 
 private:
+    /// @brief Carries a visitor through the call of one kind after another.
+    /// @tparam Result The type of the answer.
+    /// @tparam Remaining The kinds still to answer for.
     template <typename Result, typename... Remaining>
     struct Answering;
 
     /// @brief Holds the visitor and its answer.
     template <typename Result>
     struct Answering<Result> : DispatchBase {
+        /// @brief Holds a visitor.
+        /// @param target The visitor.
         explicit Answering(Visitor<Result, KindList<Kinds...>>& target) noexcept : visitor(target) {}
 
+        /// @brief The visitor.
         Visitor<Result, KindList<Kinds...>>& visitor;
+        /// @brief The answer, once a kind was dispatched.
         mutable std::optional<Result> result;
     };
 
@@ -109,6 +121,7 @@ private:
         using Answering<Result, Rest...>::Answering;
         using Answering<Result, Rest...>::on;
 
+        /// @inheritdoc
         void on(const Kind& element) const override { this->result.emplace(this->visitor.visit(element)); }
     };
 };

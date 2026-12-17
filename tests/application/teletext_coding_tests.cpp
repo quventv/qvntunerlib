@@ -1,7 +1,8 @@
 #include <array>
 #include <bit>
-#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/present.hpp"
 #include "application/teletext/hamming.hpp"

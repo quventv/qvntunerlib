@@ -20,6 +20,8 @@ public:
 
 private:
     /// @brief Gets the reception failure of a refusal; any refusal not about the device is a fault.
+    /// @param refusal The refusal.
+    /// @return The failure.
     [[nodiscard]] constexpr application::TunerError reason_of(qvntuner::Error refusal) const noexcept
     {
         if (refusal == qvntuner::Error::tuner_busy) { return application::TunerError::busy; }

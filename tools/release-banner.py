@@ -28,6 +28,7 @@ names, into `docs/assets/releases/v<version>.svg`. `--icons` writes the six icon
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -81,6 +82,7 @@ PROJECTS = {
     "qvnusbdvblib": Project("qvnusbdvblib", ("#adadad", "#919191", "#757575", "#595959", "#3d3d3d", "#212121")),
 }
 
+
 @dataclass(frozen=True)
 class Icon:
     """One icon of a section: its file name, its label, the colour of its plate, the colour of its glyph and the glyph as path data."""
@@ -121,7 +123,7 @@ def find_font(variable: str, names: tuple[str, ...]) -> Path:
         return path
     for directory in FONT_DIRECTORIES:
         for name in names:
-            found = next(directory.rglob(name), None) if directory.is_dir() else None
+            found = next(directory.rglob(glob.escape(name)), None) if directory.is_dir() else None
             if found:
                 return found
     raise SystemExit(f"No font found: set {variable} to the file, or install one of {', '.join(names)}.")
@@ -177,6 +179,7 @@ class Outline:
         return box.bounds
 
     def _name(self, character: str) -> str:
+        """Gives the name of the glyph of a character, or ends the run when the font has none."""
         name = self.cmap.get(ord(character))
         if name is None:
             raise SystemExit(f"The font has no glyph for {character!r}.")

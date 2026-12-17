@@ -39,6 +39,7 @@ public:
     }
 
 private:
+    /// @brief The line-up read.
     const application::LineupSource& lineup_;
 };
 

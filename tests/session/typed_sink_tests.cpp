@@ -1,4 +1,5 @@
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -12,26 +13,32 @@ using namespace qvntuner;
 
 namespace {
 
+/// @brief Keeps the bodies it is given.
+/// @tparam TBody The body.
 template <class TBody>
 class Collect final : public Sink<TBody> {
 public:
+    /// @inheritdoc
     void deliver(const TBody& body) noexcept override { received.push_back(body); }
+    /// @brief The bodies, in order.
     std::vector<TBody> received;
 };
 
-} // namespace
-
-namespace {
-
+/// @brief A receiver whose delivery may throw.
 struct Throws {
+    /// @brief Takes an event.
     void deliver(const Event&) {}
 };
 
+/// @brief A receiver whose delivery does not throw.
 struct Silent {
+    /// @brief Takes an event.
     void deliver(const Event&) noexcept {}
 };
 
+/// @brief A receiver of another kind of event.
 struct Wrong {
+    /// @brief Takes a number.
     void deliver(int) noexcept {}
 };
 

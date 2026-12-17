@@ -18,6 +18,9 @@
 namespace qvn::adapters {
 namespace {
 
+/// @brief Makes a measure of the unit TSDuck states.
+/// @param value The value, or nothing.
+/// @return The measure, or nothing for no value or a unit this build does not know.
 std::optional<application::SignalMeasure> strength_of(const std::optional<ts::SignalState::Value>& value)
 {
     if (!value) { return std::nullopt; }
@@ -29,10 +32,14 @@ std::optional<application::SignalMeasure> strength_of(const std::optional<ts::Si
     return std::nullopt;
 }
 
+/// @brief Reads the signal of a Linux DVB tuner: its lock, strength and ratio.
 class DvbSignalExtension final : public application::VendorExtension {
 public:
+    /// @brief Makes the reader.
+    /// @param tuner The open tuner; it outlives the reader.
     explicit DvbSignalExtension(ts::Tuner& tuner) : tuner_(tuner) {}
 
+    /// @inheritdoc
     std::optional<application::SignalReading> measure() override
     {
         ts::SignalState state;
@@ -44,14 +51,17 @@ public:
         return application::SignalReading{state.signal_locked, strength_of(state.signal_strength), ratio};
     }
 
+    /// @inheritdoc
     bool select(domain::Plp) override { return false; }
 
 private:
     ts::Tuner& tuner_;
 };
 
+/// @brief The platform of a build whose tuners are Linux DVB frontends.
 class GenericPlatform final : public TsduckPlatform {
 public:
+    /// @inheritdoc
     std::string device_to_open(const std::string& asked) const override
     {
         if (!asked.empty() && asked.front() != ':') { return asked; }
@@ -65,6 +75,7 @@ public:
         const auto position = application::DeviceSource::position_in(listed, asked);
         return position ? listed[*position].name : asked;
     }
+    /// @inheritdoc
     std::optional<TsduckDeviceIdentity> identify(std::string_view path) const override
     {
         const auto node = linuxdvb::FrontendNode::parse(path);
@@ -72,9 +83,13 @@ public:
         if (!found) { return std::nullopt; }
         return TsduckDeviceIdentity{found->vendor, found->product};
     }
+    /// @inheritdoc
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    /// @inheritdoc
     PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::not_required; }
+    /// @inheritdoc
     bool supports_quality() const noexcept override { return false; }
+    /// @inheritdoc
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const override
     {
         return std::make_unique<DvbSignalExtension>(tuner);

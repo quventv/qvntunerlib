@@ -72,6 +72,7 @@ public:
     /// @param wait The longest wait for a lock.
     /// @param diagnostics Takes the lines the session writes; it must outlive the session.
     UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics);
+    /// @brief Closes both connections.
     ~UsbHostSession();
 
     /// @brief Opens control, tunes the bridge and opens the stream.

@@ -29,6 +29,7 @@ class StopRequested final : public ts::AbortInterface {
 public:
     explicit StopRequested(std::stop_token token) : token_(std::move(token)) {}
 
+    /// @inheritdoc
     bool aborting() const override { return token_.stop_requested(); }
 
 private:

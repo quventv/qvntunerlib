@@ -9,17 +9,19 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <string_view>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace qvn::adapters {
 namespace {
 
+/// @brief Gives the quality a driver states in percent and nothing else, for a model whose strength and ratio are not calibrated.
 class BdaUncalibratedExtension final : public application::VendorExtension {
 public:
     explicit BdaUncalibratedExtension(BdaVendorExtensions::SignalReader signal) : signal_(std::move(signal)) {}
 
+    /// @inheritdoc
     std::optional<application::SignalReading> measure() override
     {
         auto reading = signal_();
@@ -33,6 +35,7 @@ public:
         return reading;
     }
 
+    /// @inheritdoc
     bool select(domain::Plp) override { return false; }
 
 private:
@@ -66,11 +69,17 @@ const Registered* find_registered(const std::optional<BdaDeviceId>& id)
     return entry == known.end() ? nullptr : &*entry;
 }
 
+/// @brief Tells whether a character separates the parts of a device path.
+/// @param value The character.
+/// @return True for #, \, / and &.
 bool delimiter(char value)
 {
     return value == '#' || value == '\\' || value == '/' || value == '&';
 }
 
+/// @brief Reads four hexadecimal digits.
+/// @param value The digits.
+/// @return The number, or nothing when the text holds anything else.
 std::optional<std::uint16_t> hex_word(std::string_view value)
 {
     std::uint16_t parsed{};

@@ -7,9 +7,13 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief Stands for a device position that was not found.
 constexpr std::size_t no_position = static_cast<std::size_t>(-1);
 
-// Picks the status that shows more activity.
+/// @brief Picks the status that shows more activity.
+/// @param left The first status.
+/// @param right The second status.
+/// @return The status that ranks higher: ready, tuning, locked, then removed or error.
 [[nodiscard]] constexpr DeviceStatus busier(DeviceStatus left, DeviceStatus right) noexcept
 {
     constexpr auto rank = [](DeviceStatus status) {

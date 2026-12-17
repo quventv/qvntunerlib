@@ -1,7 +1,10 @@
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <set>
+#include <span>
 #include <vector>
 
 #include "adapters/tsduck/tsduck_service_filter.hpp"
@@ -22,9 +25,12 @@ using qvn::domain::ServiceId;
 
 namespace {
 
-// Builds a multiplex of two services packet by packet.
+/// @brief Builds a multiplex of two services packet by packet.
 class Multiplex final {
 public:
+    /// @brief Writes a programme association table.
+    /// @param services The map packet identifier of each service.
+    /// @param version The version of the table.
     void programmes(std::map<std::uint16_t, ts::PID> services, std::uint8_t version = 1)
     {
         ts::PAT table(version, true, 203, ts::PID_NULL);
@@ -34,6 +40,12 @@ public:
         append(table, ts::PID_PAT);
     }
 
+    /// @brief Writes a programme map.
+    /// @param service The service.
+    /// @param map_pid The packet identifier of the map.
+    /// @param clock The packet identifier of the clock.
+    /// @param streams The packet identifiers of the streams.
+    /// @param version The version of the table.
     void map(std::uint16_t service, ts::PID map_pid, ts::PID clock, std::vector<ts::PID> streams, std::uint8_t version = 1)
     {
         ts::PMT table(version, true, service, clock);
@@ -44,6 +56,12 @@ public:
     }
 
     /// @brief Writes a programme map whose program and first stream each name a message PID.
+    /// @param service The service.
+    /// @param map_pid The packet identifier of the map.
+    /// @param clock The packet identifier of the clock.
+    /// @param stream The packet identifier of the stream.
+    /// @param program_messages The message packet identifier the program names.
+    /// @param stream_messages The message packet identifier the stream names.
     void protected_map(std::uint16_t service, ts::PID map_pid, ts::PID clock, ts::PID stream, ts::PID program_messages, ts::PID stream_messages)
     {
         ts::PMT table(1, true, service, clock);
@@ -59,6 +77,10 @@ public:
     }
 
     /// @brief Writes a programme map whose program carries descriptors given as bytes, and one stream.
+    /// @param service The service.
+    /// @param map_pid The packet identifier of the map.
+    /// @param stream The packet identifier of the stream.
+    /// @param descriptors The descriptors of the program.
     void described_map(std::uint16_t service, ts::PID map_pid, ts::PID stream, const std::vector<std::vector<std::uint8_t>>& descriptors)
     {
         ts::PMT table(1, true, service, stream);
@@ -67,6 +89,9 @@ public:
         append(table, map_pid);
     }
 
+    /// @brief Writes a packet that carries a mark.
+    /// @param pid The packet identifier.
+    /// @param mark The byte that ends the packet.
     void payload(ts::PID pid, std::uint8_t mark)
     {
         ts::TSPacket packet = ts::NullPacket;
@@ -75,9 +100,13 @@ public:
         add(packet);
     }
 
+    /// @brief The packets written so far.
     std::vector<std::uint8_t> bytes;
 
 private:
+    /// @brief Writes the packets of a table.
+    /// @param table The table.
+    /// @param pid The packet identifier.
     void append(const ts::AbstractTable& table, ts::PID pid)
     {
         ts::OneShotPacketizer packetizer(duck_, pid);
@@ -89,20 +118,25 @@ private:
         }
     }
 
-    // A PID counts its packets across tables, like a multiplex.
+    /// @brief Writes a packet; a packet identifier counts its packets across tables, like a multiplex.
+    /// @param packet The packet.
     void add(ts::TSPacket packet)
     {
         packet.setCC(continuity_[packet.getPID()]++ & 0x0F);
         bytes.insert(bytes.end(), packet.b, packet.b + ts::PKT_SIZE);
     }
 
+    /// @brief The context of the tables.
     ts::DuckContext duck_;
+    /// @brief The continuity counter of each packet identifier.
     std::map<ts::PID, std::uint8_t> continuity_;
 };
 
-// Reads back the PIDs and programmes a filter kept.
+/// @brief Reads back the PIDs and programmes a filter kept.
 class Kept final : private ts::TableHandlerInterface {
 public:
+    /// @brief Reads the packets.
+    /// @param bytes What the filter kept.
     explicit Kept(const std::vector<std::uint8_t>& bytes) : demux_(duck_, this)
     {
         demux_.addPID(ts::PID_PAT);
@@ -115,11 +149,15 @@ public:
         }
     }
 
+    /// @brief The packet identifiers kept.
     std::set<ts::PID> pids;
+    /// @brief The marks of the packets kept.
     std::vector<std::uint8_t> marks;
+    /// @brief The map packet identifier of each service the last table names.
     std::map<std::uint16_t, ts::PID> programmes;
 
 private:
+    /// @inheritdoc
     void handleTable(ts::SectionDemux&, const ts::BinaryTable& table) override
     {
         const ts::PAT read(duck_, table);
@@ -129,10 +167,14 @@ private:
         }
     }
 
+    /// @brief The context of the tables.
     ts::DuckContext duck_;
+    /// @brief Reads the association table.
     ts::SectionDemux demux_;
 };
 
+/// @brief Writes the association table and the maps of two services.
+/// @param multiplex The multiplex.
 void two_services(Multiplex& multiplex)
 {
     multiplex.programmes({{1551, 0x100}, {1552, 0x200}});
@@ -283,6 +325,7 @@ TEST_CASE("A multiplex fed one packet at a time gives the same stream as fed who
     CHECK(kept_whole == kept_piecewise);
     CHECK_FALSE(kept_whole.empty());
 }
+
 TEST_CASE("The PIDs of entitlement control messages that the map names pass with the service", "[tsduck][filter]")
 {
     Multiplex multiplex;

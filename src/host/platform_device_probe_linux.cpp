@@ -27,9 +27,13 @@ public:
     }
 
 private:
+    /// @brief The port the probe writes to.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The system calls.
     adapters::linuxdvb::PosixKernelCalls calls_;
+    /// @brief Opens the frontends through the calls.
     adapters::linuxdvb::KernelFrontendOpener opener_{calls_};
+    /// @brief Reads the passports.
     adapters::linuxdvb::LinuxFrontendProbe probe_{opener_, *diagnostics_};
 };
 

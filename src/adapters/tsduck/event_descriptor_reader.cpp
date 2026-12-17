@@ -12,17 +12,20 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief The tags of the descriptors an event is read from, in ETSI EN 300 468.
 constexpr std::uint8_t component_tag = 0x50;
 constexpr std::uint8_t short_event_tag = 0x4D;
 constexpr std::uint8_t extended_event_tag = 0x4E;
 constexpr std::uint8_t content_tag = 0x54;
 constexpr std::uint8_t parental_rating_tag = 0x55;
 constexpr std::uint8_t content_identifier_tag = 0x76;
+/// @brief The types of CRID of ETSI TS 102 323 the guide keeps, and where a content identifier entry holds its CRID.
 constexpr std::uint8_t crid_type_programme = 0x01;
 constexpr std::uint8_t crid_type_series = 0x02;
 constexpr std::uint8_t crid_location_inline = 0;
 constexpr std::uint8_t crid_location_reference = 1;
 constexpr std::size_t crid_reference_entry = 3;
+/// @brief The bytes of an entry of a parental rating descriptor, and the least bytes of the descriptors with a fixed head.
 constexpr std::size_t rating_entry = 4;
 constexpr std::size_t component_minimum = 6;
 constexpr std::size_t short_event_minimum = 5;
@@ -63,8 +66,10 @@ void cut_short(const EventContext& context, EventFacts& facts, std::string_view 
 /// @brief Reads the first whole short event descriptor.
 class ShortEventHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return short_event_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         if (facts.short_event) { return; }
@@ -81,8 +86,10 @@ public:
 /// @brief Reads one piece of the long description.
 class ExtendedEventHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return extended_event_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         const auto items = length_at(body, 4);
@@ -98,8 +105,10 @@ public:
 /// @brief Reads the genres of the content descriptor.
 class ContentHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return content_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         for (; body.size() >= 2; body = body.subspan(2)) {
@@ -112,8 +121,10 @@ public:
 /// @brief Reads the ratings of the parental rating descriptor.
 class ParentalRatingHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return parental_rating_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         for (; body.size() >= rating_entry; body = body.subspan(rating_entry)) {
@@ -127,8 +138,10 @@ public:
 /// @brief Reads the streams of the component descriptor.
 class ComponentHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return component_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         if (body.size() < component_minimum) {
@@ -144,8 +157,10 @@ public:
 /// A CRID given by reference to a table of content identifiers is left out.
 class ContentIdentifierHandler final : public EventDescriptorHandler {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::uint8_t tag() const noexcept override { return content_identifier_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         while (!body.empty()) {
@@ -291,6 +306,7 @@ EventReading EventDescriptorReader::read(std::span<const DescriptorView> descrip
     }
     return composed(std::move(facts));
 }
+
 std::vector<std::uint8_t> EventDescriptorReader::handled_tags() const
 {
     return table_->handlers().tags();

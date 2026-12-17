@@ -13,14 +13,19 @@ namespace {
 
 using namespace qvn::application::teletext;
 
+/// @brief Keeps the cues the extractor gives.
 class Cues final : public TeletextCueSink {
 public:
+    /// @inheritdoc
     void cue(const TeletextCue& found) override { cues.push_back(found); }
 
+    /// @brief The cues, in order.
     std::vector<TeletextCue> cues;
 };
 
 /// @brief Tells whether a line is a trimmed, non-empty text.
+/// @param line The line.
+/// @return `true` if it is; otherwise `false`.
 bool trimmed(const std::string& line)
 {
     return !line.empty() && line.front() != ' ' && line.back() != ' ';
@@ -28,6 +33,10 @@ bool trimmed(const std::string& line)
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     Cues sink;

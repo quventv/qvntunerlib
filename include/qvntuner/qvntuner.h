@@ -980,6 +980,7 @@ typedef struct qvn_teletext_event {
 /// @param user The pointer given to `qvn_session_teletext_subscribe`.
 /// @param event The event, valid during the call.
 typedef void (*qvn_teletext_function)(void* user, const qvn_teletext_event* event);
+
 /// @brief One device of the machine.
 typedef struct qvn_device {
     /// @brief The `sizeof` this structure had when the caller compiled.
@@ -1912,6 +1913,7 @@ QVN_API void qvn_logo_destroy(qvn_logo* logo);
 /// delivery in progress. After it returns the callback is not called again.
 /// @param subscription The subscription, or null.
 QVN_API void qvn_teletext_subscription_destroy(qvn_teletext_subscription* subscription);
+
 /// @brief Lists the tuners of the machine as the system has them now, and the ones it had and has lost.
 /// @details The order is stable for the life of the session: a device the system stops listing keeps its position with
 /// `QVN_DEVICE_REMOVED` and takes it again when it is connected again.

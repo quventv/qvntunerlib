@@ -14,11 +14,19 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes a channel.
+/// @param service The service identifier.
+/// @param number The channel number.
+/// @param carrier The carrier.
+/// @return The channel.
 Channel channel(std::uint16_t service, std::uint32_t number, std::shared_ptr<const qvn::domain::Multiplex> carrier)
 {
     return Channel{NumberedService{ScannedService{1, 1, qvn::domain::ServiceId(service), std::nullopt, "n"}, number}, std::move(carrier)};
 }
 
+/// @brief Makes a terrestrial carrier.
+/// @param hertz The frequency.
+/// @return The carrier.
 std::shared_ptr<const qvn::domain::Multiplex> terrestrial(std::uint64_t hertz)
 {
     return std::make_shared<qvn::domain::TerrestrialMultiplex>(qvn::domain::Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt);

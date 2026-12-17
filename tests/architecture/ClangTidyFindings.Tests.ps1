@@ -3,6 +3,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../../cmake/ci/clang-tidy-findings.ps1')
 
 $failures = [System.Collections.Generic.List[string]]::new()
+<#
+.SYNOPSIS
+Records a failure when a condition does not hold.
+.PARAMETER condition
+The condition that must hold.
+.PARAMETER what
+The sentence recorded when it does not.
+#>
 function Expect([bool] $condition, [string] $what) { if (-not $condition) { $failures.Add($what) } }
 
 $sample = Get-Content (Join-Path $PSScriptRoot 'fixtures/clang-tidy/sample-output.txt')
@@ -19,8 +27,8 @@ Expect (($keys -join "`n") -ceq ($expected -join "`n")) "the keys read are not t
 Expect (-not ($keys | Where-Object { $_ -match '::|: $' })) 'a key is malformed'
 
 # The two paths of one header are one finding, and a line that is no finding gives no key.
-Expect ((Get-FindingKey -Line 'C:/r/src/x.cpp:1:1: note: a note is no finding' -Root 'C:/r') -eq $null) 'a note gave a key'
-Expect ((Get-FindingKey -Line '1 warning generated.' -Root 'C:/r') -eq $null) 'a summary line gave a key'
+Expect ($null -eq (Get-FindingKey -Line 'C:/r/src/x.cpp:1:1: note: a note is no finding' -Root 'C:/r')) 'a note gave a key'
+Expect ($null -eq (Get-FindingKey -Line '1 warning generated.' -Root 'C:/r')) 'a summary line gave a key'
 
 # A key that has not the form is refused, so that a false count cannot pass.
 $refused = $false

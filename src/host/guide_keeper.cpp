@@ -10,6 +10,9 @@ namespace qvn::host {
 namespace {
 
 /// @brief Takes the hold on the session after the precondition on it and on the logger holds.
+/// @param session The session.
+/// @param log The logger.
+/// @return The hold.
 qvntuner::SessionAccess::Hold held_of(const qvntuner::Session& session, const std::shared_ptr<spdlog::logger>& log)
 {
     QVN_EXPECTS(log != nullptr);
@@ -18,6 +21,11 @@ qvntuner::SessionAccess::Hold held_of(const qvntuner::Session& session, const st
     return *held;
 }
 
+/// @brief Makes the store of the guide.
+/// @param held The hold on the session.
+/// @param log Receives the lines of the store.
+/// @param options The options of the keeper.
+/// @return A file store, or one that keeps nothing when no data folder is given.
 [[nodiscard]] std::unique_ptr<application::GuidePersistence> persistence_of(const qvntuner::SessionAccess::Hold& held,
     const std::shared_ptr<spdlog::logger>& log, const GuideKeeper::Options& options)
 {

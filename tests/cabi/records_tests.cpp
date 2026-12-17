@@ -19,6 +19,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes a television channel with one stream of each kind.
+/// @return The channel.
 qvntuner::Channel television_channel()
 {
     qvntuner::Channel channel{7, "Prova", 1, 2, 3, 546'000'000, {}};

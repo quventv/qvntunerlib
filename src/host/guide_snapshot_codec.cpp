@@ -17,20 +17,34 @@ namespace {
 using Json = nlohmann::json;
 using application::GuideEvent;
 
+/// @brief The version of the snapshot.
 constexpr unsigned version = 1;
-/// The depth of the events in the document: the document, its list of events, one event.
+/// @brief The depth of the events in the document: the document, its list of events, one event.
 constexpr int event_depth = 2;
+/// @brief The largest value of a field of four bits.
 constexpr std::uint64_t largest_nibble = 15;
+/// @brief The largest value of a field of one byte.
 constexpr std::uint64_t largest_byte = 255;
+/// @brief The largest value of a running status.
 constexpr std::uint64_t largest_status = static_cast<std::uint64_t>(domain::RunningStatus::off_air);
+/// @brief The largest value of a field of two bytes.
 constexpr std::uint64_t largest_word = 65'535;
 
+/// @brief Reads an unsigned number of a snapshot.
+/// @param value The value.
+/// @param largest The largest number allowed.
+/// @return The number.
+/// @exception std::invalid_argument The value is not an unsigned number or is above the largest.
 [[nodiscard]] std::uint64_t unsigned_value(const Json& value, std::uint64_t largest)
 {
     if (!value.is_number_unsigned() || value.get<std::uint64_t>() > largest) { throw std::invalid_argument("number outside snapshot range"); }
     return value.get<std::uint64_t>();
 }
 
+/// @brief Reads a signed number of a snapshot.
+/// @param value The value.
+/// @return The number.
+/// @exception std::invalid_argument The value is not an integer that fits.
 [[nodiscard]] std::int64_t signed_value(const Json& value)
 {
     if (!value.is_number_integer()) { throw std::invalid_argument("number outside snapshot range"); }
@@ -53,6 +67,9 @@ template <domain::LetterCodeType Code>
     return *code;
 }
 
+/// @brief Writes the details of an event.
+/// @param details The details.
+/// @return The document; the fields an earlier snapshot lacks are written only when set.
 [[nodiscard]] Json write_details(const domain::EventDetails& details)
 {
     Json content = Json::array();
@@ -72,6 +89,11 @@ template <domain::LetterCodeType Code>
     return written;
 }
 
+/// @brief Reads a number of a snapshot that fits a byte.
+/// @param value The value.
+/// @param largest The largest number allowed.
+/// @return The number.
+/// @exception std::invalid_argument The value is out of range.
 [[nodiscard]] std::uint8_t byte_of(const Json& value, std::uint64_t largest) { return static_cast<std::uint8_t>(unsigned_value(value, largest)); }
 
 /// @brief Reads and writes the events of the guide as the JSON document of a snapshot, within the limits it is given.
@@ -125,6 +147,9 @@ public:
     }
 
 private:
+    /// @brief Writes one event.
+    /// @param event The event.
+    /// @return The entry.
     [[nodiscard]] static Json entry_of(const GuideEvent& event)
     {
         return {{"network", event.original_network}, {"transport", event.transport_stream}, {"service", event.service.value()}, {"event", event.event},
@@ -132,6 +157,10 @@ private:
             {"details", write_details(event.details)}};
     }
 
+    /// @brief Reads a text of a snapshot.
+    /// @param value The value.
+    /// @return The text.
+    /// @exception std::invalid_argument The text is too long or holds a null character.
     [[nodiscard]] std::string text_value(const Json& value) const
     {
         auto text = value.get<std::string>();
@@ -139,11 +168,18 @@ private:
         return text;
     }
 
+    /// @brief Refuses a value that is no list or holds too many entries.
+    /// @param value The value.
+    /// @exception std::invalid_argument The value is outside the bound.
     void require_bounded_array(const Json& value) const
     {
         if (!value.is_array() || value.size() > limits_.entries) { throw std::invalid_argument("list outside snapshot bound"); }
     }
 
+    /// @brief Reads the genres of an event.
+    /// @param list The list.
+    /// @return The genres.
+    /// @exception std::invalid_argument The list or a genre is out of range.
     [[nodiscard]] std::vector<domain::ContentNibble> read_genres(const Json& list) const
     {
         std::vector<domain::ContentNibble> genres;
@@ -155,6 +191,10 @@ private:
         return genres;
     }
 
+    /// @brief Reads the ratings of an event.
+    /// @param list The list.
+    /// @return The ratings.
+    /// @exception std::invalid_argument The list or a rating is out of range.
     [[nodiscard]] std::vector<domain::ParentalRating> read_ratings(const Json& list) const
     {
         std::vector<domain::ParentalRating> ratings;
@@ -163,6 +203,10 @@ private:
         return ratings;
     }
 
+    /// @brief Reads the streams of an event.
+    /// @param list The list.
+    /// @return The streams.
+    /// @exception std::invalid_argument The list or a stream is out of range.
     [[nodiscard]] std::vector<domain::EventComponent> read_components(const Json& list) const
     {
         std::vector<domain::EventComponent> components;
@@ -174,6 +218,10 @@ private:
         return components;
     }
 
+    /// @brief Reads the details of an event.
+    /// @param document The document.
+    /// @return The details.
+    /// @exception std::invalid_argument A field is out of range or the document is no object.
     [[nodiscard]] domain::EventDetails read_details(const Json& document) const
     {
         if (!document.is_object()) { throw std::invalid_argument("details outside snapshot range"); }
@@ -191,6 +239,10 @@ private:
         return details;
     }
 
+    /// @brief Reads one event.
+    /// @param entry The entry.
+    /// @return The event.
+    /// @exception std::invalid_argument A field is out of range.
     [[nodiscard]] GuideEvent read_event(const Json& entry) const
     {
         const auto lasts = signed_value(entry.at("lasts"));
@@ -203,6 +255,12 @@ private:
         return event;
     }
 
+    /// @brief Reads the events of a document.
+    /// @param contents The text.
+    /// @param spent The same text when the caller gives it up, or null.
+    /// @return The events.
+    /// @exception std::invalid_argument The document is outside the contract.
+    /// @exception nlohmann::json::exception The text is not JSON.
     [[nodiscard]] std::vector<GuideEvent> read(const std::string& contents, std::string* spent) const
     {
         std::vector<GuideEvent> events;
@@ -219,8 +277,10 @@ private:
         return events;
     }
 
+    /// @brief What a snapshot may hold.
     const GuideSnapshotLimits& limits_;
 };
+
 } // namespace
 
 std::optional<std::vector<application::GuideEvent>> GuideSnapshotCodec::restored(const std::string& contents, SnapshotLog& log) const

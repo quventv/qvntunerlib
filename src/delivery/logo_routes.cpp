@@ -21,8 +21,11 @@ static_assert(application::LogoKinds::most_bytes < HttpDeliveryFrontend::largest
 
 namespace {
 
+/// @brief What a logo path starts with.
 constexpr std::string_view path_prefix = "/api/v1/channels/";
+/// @brief What a logo path ends with.
 constexpr std::string_view path_suffix = "/logo";
+/// @brief The name of the route in the log, which never carries the number.
 constexpr std::string_view logo_route = "/api/v1/channels/<number>/logo";
 
 /// @brief Gets the number a logo path names.

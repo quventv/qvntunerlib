@@ -1,46 +1,54 @@
-#include "adapters/tsduck/channel_numbers.hpp"
-#include "adapters/tsduck/nit_carrier_reader.hpp"
-#include "adapters/native_carrier_wire.hpp"
-#include "adapters/tsduck/tsduck_tuner.hpp"
-#include "adapters/tsduck/tsduck_observed_tune.hpp"
-#include "adapters/tsduck/tsduck_multiplex_stream.hpp"
-#include "adapters/tsduck/tsduck_platform.hpp"
-#include "native_platform.hpp"
-#include "adapters/tsduck/tsduck_backend.hpp"
-#include "application/silent_diagnostics.hpp"
-#include "session/backend_catalogue.hpp"
-#include "application/multiplex_key.hpp"
-
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <future>
+#include <initializer_list>
+#include <memory>
+#include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
+#include "../support/scratch_path.hpp"
+#include "adapters/native_carrier_wire.hpp"
+#include "adapters/tsduck/channel_numbers.hpp"
+#include "adapters/tsduck/nit_carrier_reader.hpp"
+#include "adapters/tsduck/tsduck_backend.hpp"
+#include "adapters/tsduck/tsduck_multiplex_stream.hpp"
+#include "adapters/tsduck/tsduck_observed_tune.hpp"
+#include "adapters/tsduck/tsduck_platform.hpp"
+#include "adapters/tsduck/tsduck_tuner.hpp"
+#include "application/channel_numbering.hpp"
+#include "application/multiplex_key.hpp"
+#include "application/scan_use_case.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "emulation_file.hpp"
+#include "native_platform.hpp"
+#include "session/backend_catalogue.hpp"
 #include "tsBinaryTable.h"
 #include "tsDescriptor.h"
 #include "tsDuckContext.h"
 #include "tsNIT.h"
+#include "tsOneShotPacketizer.h"
 #include "tsPAT.h"
 #include "tsSDT.h"
 #include "tsServiceDescriptor.h"
-#include "tsOneShotPacketizer.h"
 #include "tsT2DeliverySystemDescriptor.h"
-#include "tsTerrestrialDeliverySystemDescriptor.h"
 #include "tsTSPacket.h"
-#include "../support/scratch_path.hpp"
-#include "emulation_file.hpp"
-#include "../support/recording_diagnostics.hpp"
-#include "application/channel_numbering.hpp"
-#include "application/scan_use_case.hpp"
+#include "tsTerrestrialDeliverySystemDescriptor.h"
 
+// TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
 
 using namespace qvn;
@@ -74,37 +82,62 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
 
 namespace {
 
-
+/// @brief A vendor extension that measures what it is told to.
 class MeasuredExtension final : public application::VendorExtension {
 public:
+    /// @brief Takes the reading.
+    /// @param reading What every measure gives.
     explicit MeasuredExtension(application::SignalReading reading) : reading_(reading) {}
+    /// @inheritdoc
     std::optional<application::SignalReading> measure() override { return reading_; }
+    /// @inheritdoc
     bool select(domain::Plp) override { return false; }
+
 private:
+    /// @brief What every measure gives.
     application::SignalReading reading_;
 };
 
+/// @brief A platform of the system that measures what it is told to.
 class MeasuredPlatform final : public adapters::TsduckPlatform {
 public:
+    /// @brief Takes the platform and the reading.
+    /// @param underlying The platform of the system.
+    /// @param reading What every measure gives.
     MeasuredPlatform(std::shared_ptr<const adapters::TsduckPlatform> underlying, application::SignalReading reading)
         : underlying_(std::move(underlying)), reading_(reading) {}
+    /// @inheritdoc
     std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view path) const override
     { return underlying_->identify(path); }
+    /// @inheritdoc
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report& report) const override
     { return underlying_->enter_thread(report); }
+    /// @inheritdoc
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return underlying_->pipe_confirmation(); }
+    /// @inheritdoc
     bool supports_quality() const noexcept override { return true; }
+    /// @inheritdoc
     std::string device_to_open(const std::string& asked) const override { return asked; }
+    /// @inheritdoc
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override
     { return std::make_unique<MeasuredExtension>(reading_); }
+
 private:
+    /// @brief The platform of the system.
     std::shared_ptr<const adapters::TsduckPlatform> underlying_;
+    /// @brief What every measure gives.
     application::SignalReading reading_;
 };
 
+/// @brief The carrier the cases tune.
 const domain::TerrestrialMultiplex requested(domain::Frequency::from_hertz(546000000).value(),
     8000000, std::nullopt, domain::TerrestrialGeneration::second);
 
+/// @brief Writes the packets of a table to a recording.
+/// @param file The recording.
+/// @param duck The context.
+/// @param table The table.
+/// @param pid The packet identifier.
 void append(std::ofstream& file, ts::DuckContext& duck, const ts::AbstractTable& table, ts::PID pid)
 {
     ts::OneShotPacketizer packetizer(duck, pid);
@@ -114,6 +147,14 @@ void append(std::ofstream& file, ts::DuckContext& duck, const ts::AbstractTable&
     for (const auto& packet : packets) { file.write(reinterpret_cast<const char*>(packet.b), ts::PKT_SIZE); }
 }
 
+/// @brief Announces a second generation carrier in a network table.
+/// @param duck The context.
+/// @param nit The table.
+/// @param stream The transport stream.
+/// @param pipe The pipe.
+/// @param frequency The centre frequency.
+/// @param system The system of the second generation.
+/// @param width The bandwidth field.
 void announce(ts::DuckContext& duck, ts::NIT& nit, uint16_t stream, uint8_t pipe, uint64_t frequency,
     uint16_t system = 22, uint8_t width = 0)
 {
@@ -127,8 +168,10 @@ void announce(ts::DuckContext& duck, ts::NIT& nit, uint16_t stream, uint8_t pipe
     nit.transports[ts::TransportStreamId(stream, 1)].descs.add(duck, descriptor);
 }
 
+/// @brief Writes a recording and the file that makes the emulator of TSDuck replay it, and removes both.
 class EmulatedTuner final {
 public:
+    /// @brief Changes the tables before they are recorded.
     using Amend = std::function<void(ts::DuckContext&, ts::PAT&, ts::SDT&, ts::NIT&)>;
 
     /// @brief Names a table the recording leaves out.
@@ -143,6 +186,12 @@ public:
         association,
     };
 
+    /// @brief Writes the recording.
+    /// @param multiple Whether the carrier announces two pipes.
+    /// @param nonstandard_nit Whether the network table is on another packet identifier than the standard one.
+    /// @param announces_nit Whether the association table names the network table.
+    /// @param amend Changes the tables before they are recorded.
+    /// @param omitted The table the recording leaves out.
     explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true, const Amend& amend = {},
         Omitted omitted = Omitted::none)
         : base_(qvn::testing::ScratchPath("qvn-t2").path()),
@@ -170,6 +219,7 @@ public:
         REQUIRE(qvn::testing::EmulationFile().write(xml_, recording_));
     }
 
+    /// @brief Removes the files.
     ~EmulatedTuner()
     {
         std::error_code ignored;
@@ -177,6 +227,8 @@ public:
         std::filesystem::remove(recording_, ignored);
     }
 
+    /// @brief Names the emulated device.
+    /// @return The path of the file that makes the emulator replay the recording.
     std::string name() const
     {
         const auto text = xml_.u8string();
@@ -185,6 +237,10 @@ public:
 
 private:
     /// @brief Records the network table, behind a wrong one on the standard PID when the PAT names another.
+    /// @param file The recording.
+    /// @param duck The context.
+    /// @param nit The table.
+    /// @param nonstandard Whether the association table names another packet identifier.
     static void record_network(std::ofstream& file, ts::DuckContext& duck, const ts::NIT& nit, bool nonstandard)
     {
         if (nonstandard) {
@@ -197,10 +253,25 @@ private:
         }
     }
 
+    /// @brief The name the files are made from.
     std::filesystem::path base_;
+    /// @brief The file of the emulator.
     std::filesystem::path xml_;
+    /// @brief The recording.
     std::filesystem::path recording_;
 };
+
+/// @brief Adds descriptor 0x83 under a private data specifier to the transport 10 of a network.
+/// @param nit The table.
+/// @param specifier The private data specifier.
+/// @param entries The bytes of the descriptor.
+void number_services(ts::NIT& nit, std::uint8_t specifier, const std::vector<std::uint8_t>& entries)
+{
+    auto& descriptors = nit.transports[ts::TransportStreamId(10, 1)].descs;
+    const std::array<std::uint8_t, 4> data{0x00, 0x00, 0x00, specifier};
+    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x5F), data.data(), data.size()));
+    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x83), entries.data(), entries.size()));
+}
 
 } // namespace
 
@@ -361,7 +432,13 @@ TEST_CASE("Scanner observations preserve injected measured values through the na
         SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}}), std::make_shared<application::SilentDiagnostics>());
     SignalBoard board(1);
     auto publication = board.begin_scan(0, 42);
-    struct Observation { SignalBoard::ScanPublication& publication; unsigned count = 0; } observation{publication};
+    /// @brief Counts the observations and publishes them.
+    struct Observation {
+        /// @brief Where the observations are published.
+        SignalBoard::ScanPublication& publication;
+        /// @brief How many observations were made.
+        unsigned count = 0;
+    } observation{publication};
     const auto callback = [](void* context, const qvn_td_signal* wire) noexcept {
         auto& state = *static_cast<Observation*>(context);
         ++state.count;
@@ -423,12 +500,18 @@ TEST_CASE("Live verification uses the NIT PID named by the PAT, not a misleading
 TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][nit][lifecycle]")
 {
     using namespace application;
+    /// @brief Keeps how the stream ended.
     class Diagnostic final : public StreamDiagnostic {
     public:
+        /// @inheritdoc
         void ended() noexcept override { ++normal; }
+        /// @inheritdoc
         void failed(TunerError reason, std::string_view detail) noexcept override { failure = reason; cause = detail; }
+        /// @brief How many streams ended normally.
         unsigned normal = 0;
+        /// @brief The failure the stream ended with.
         std::optional<TunerError> failure;
+        /// @brief What the receiver said.
         std::string cause;
     };
     const EmulatedTuner emulation(false);
@@ -455,11 +538,16 @@ TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][
 TEST_CASE("A stream that cannot open its device tells the receiver what TSDuck said", "[tsduck][nit][lifecycle]")
 {
     using namespace application;
+    /// @brief Keeps how the stream failed.
     class Diagnostic final : public StreamDiagnostic {
     public:
+        /// @inheritdoc
         void ended() noexcept override {}
+        /// @inheritdoc
         void failed(TunerError reason, std::string_view detail) noexcept override { failure = reason; cause = detail; }
+        /// @brief The failure the stream ended with.
         std::optional<TunerError> failure;
+        /// @brief What the receiver said.
         std::string cause;
     };
     qvn::testing::NativePlatform platform;
@@ -492,19 +580,6 @@ TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "
         stream.stop();
     }
 }
-
-namespace {
-
-/// @brief Adds descriptor 0x83 under a private data specifier to the transport 10 of a network.
-void number_services(ts::NIT& nit, std::uint8_t specifier, const std::vector<std::uint8_t>& entries)
-{
-    auto& descriptors = nit.transports[ts::TransportStreamId(10, 1)].descs;
-    const std::array<std::uint8_t, 4> data{0x00, 0x00, 0x00, specifier};
-    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x5F), data.data(), data.size()));
-    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x83), entries.data(), entries.size()));
-}
-
-} // namespace
 
 TEST_CASE("A service the network announces as hidden has no channel number on the tuner, and a visible one keeps its number", "[tsduck][nit][numbering]")
 {
@@ -616,6 +691,7 @@ TEST_CASE("A carrier whose packets carry no programme table is refused at the tu
     CHECK(tuner.last_failure() == "tuner.no_service_table");
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
 }
+
 TEST_CASE("A carrier with its service table and no network table keeps its named services without channel numbers", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::network);

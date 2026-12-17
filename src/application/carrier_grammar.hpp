@@ -50,6 +50,7 @@ public:
     [[nodiscard]] static std::expected<CarrierGrammar, CarrierError> parse(std::string_view text);
 
     /// @brief Gets the immutable multiplex described by the grammar.
+    /// @return The multiplex.
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> multiplex() const { return multiplex_; }
 
     /// @brief Writes the carrier in the full spelling of the grammar, which `parse` reads back to the same carrier.
@@ -57,6 +58,8 @@ public:
     [[nodiscard]] std::string text() const;
 
 private:
+    /// @brief Holds a carrier already read.
+    /// @param multiplex The carrier.
     explicit CarrierGrammar(std::shared_ptr<const domain::Multiplex> multiplex) : multiplex_(std::move(multiplex)) {}
     std::shared_ptr<const domain::Multiplex> multiplex_;
 };
@@ -82,6 +85,8 @@ public:
     [[nodiscard]] std::vector<CarrierAlternatives> groups() const override;
 
 private:
+    /// @brief Holds the carriers of a list already checked.
+    /// @param carriers The carriers, in order.
     explicit ExplicitCarrierPlan(std::vector<std::shared_ptr<const domain::Multiplex>> carriers) : carriers_(std::move(carriers)) {}
     std::vector<std::shared_ptr<const domain::Multiplex>> carriers_;
 };

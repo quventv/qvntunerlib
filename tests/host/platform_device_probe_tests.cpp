@@ -1,7 +1,8 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <chrono>
 #include <memory>
+#include <optional>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/silent_diagnostics.hpp"
 #include "host/platform_device_probe.hpp"
@@ -13,6 +14,8 @@ using qvn::host::PlatformDeviceProbe;
 
 namespace {
 
+/// @brief Makes a request over a socket nobody listens on.
+/// @return The request.
 DeviceProbeRequest request()
 {
     return DeviceProbeRequest{std::make_shared<qvn::application::SilentDiagnostics>(), "no-such-socket", std::chrono::milliseconds(50)};

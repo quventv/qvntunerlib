@@ -1,5 +1,9 @@
-#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
 #include <fstream>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
 #include "application/device_passport_documents.hpp"
@@ -9,12 +13,18 @@ using namespace qvn;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/devicePassportCases.json");
     return nlohmann::json::parse(file);
 }
 
+/// @brief Gets the body of a document of the cases.
+/// @param all The shared cases.
+/// @param at The position of the document.
+/// @return The body.
 std::string body_of(const nlohmann::json& all, std::size_t at)
 {
     return all.at("documents").at(at).at("body").get<std::string>();

@@ -1,10 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
 #include <windows.h>
-#include <cstddef>
 
 namespace qvn::adapters {
 

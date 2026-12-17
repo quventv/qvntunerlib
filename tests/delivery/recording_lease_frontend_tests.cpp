@@ -1,23 +1,31 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <expected>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
-#include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
-#include "recording_diagnostics.hpp"
 
 #include "../support/eventually.hpp"
-#include "loopback_http_peer.hpp"
-#include "memory_logos.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
+#include "loopback_http_peer.hpp"
+#include "memory_logos.hpp"
+#include "recording_diagnostics.hpp"
 
 using namespace qvn::application;
 using namespace qvn::delivery;
@@ -25,30 +33,49 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The identifier of the lease the fake hands out.
 constexpr std::string_view fixed_id = "0123456789abcdef0123456789abcdef";
+/// @brief The token the frontends are configured with.
 constexpr std::string_view token = "0123456789abcdef";
 
+/// @brief A guide of nothing.
 class Guide final : public GuideSource {
 public:
+    /// @inheritdoc
     std::string document() const override { return "<tv/>"; }
 };
+
+/// @brief An empty line-up.
 class Lineup final : public LineupSource {
 public:
+    /// @inheritdoc
     std::vector<NumberedService> services() const override { return {}; }
+    /// @inheritdoc
     LineupOrigin origin() const override { return LineupOrigin::empty; }
 };
+
+/// @brief A scan control that starts nothing and reports a scan that never ran.
 class Scans final : public ScanControl {
 public:
+    /// @inheritdoc
     std::expected<void, ScanStartError> start() override { return {}; }
+    /// @inheritdoc
     void request_stop() noexcept override {}
+    /// @inheritdoc
     ScanStatus status() const override { return {}; }
 };
+
+/// @brief An inventory of no device.
 class Devices final : public DeviceInventory {
 public:
+    /// @inheritdoc
     std::expected<std::vector<TunerDevice>, qvn::application::TunerError> list() const override { return {}; }
 };
+
+/// @brief A stream of one packet and then the end of the source.
 class Packet final : public ChannelStream {
 public:
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override
     {
         if (sent_) {
@@ -57,22 +84,35 @@ public:
         sent_ = true;
         return std::vector<std::uint8_t>(188, 0x47);
     }
+
 private:
+    /// @brief Whether the packet was given.
     bool sent_ = false;
 };
+
+/// @brief A stream that gives a burst of packets at every read, and counts itself while it lives.
 class BurstPacket final : public ChannelStream {
 public:
+    /// @brief Makes a stream and counts it.
+    /// @param active Counts the streams alive.
     explicit BurstPacket(std::atomic<unsigned>& active) : active_(active) { ++active_; }
+    /// @brief Stops counting the stream.
     ~BurstPacket() override { --active_; }
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override
     {
         return std::vector<std::uint8_t>(188 * 256, 0x47);
     }
+
 private:
+    /// @brief Counts the streams alive.
     std::atomic<unsigned>& active_;
 };
+
+/// @brief Opens the streams of viewers and remembers what they asked.
 class Viewers final : public ChannelStreams {
 public:
+    /// @inheritdoc
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t) override
     {
         ++opened;
@@ -81,6 +121,7 @@ public:
         }
         return std::make_unique<Packet>();
     }
+    /// @inheritdoc
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks) override
     {
         {
@@ -89,6 +130,9 @@ public:
         }
         return open(number);
     }
+
+    /// @brief Gets the components the last opening asked for.
+    /// @return The text of the picks.
     [[nodiscard]] std::string picks_text() const
     {
         const std::scoped_lock lock(picks_mutex);
@@ -104,16 +148,27 @@ public:
         opened = 0;
         burst = false;
     }
+
+    /// @brief How many streams were opened.
     std::atomic<unsigned> opened{0};
+    /// @brief How many burst streams are alive.
     std::atomic<unsigned> active{0};
+    /// @brief Makes the streams burst streams.
     std::atomic<bool> burst{false};
+
 private:
+    /// @brief Guards the picks.
     mutable std::mutex picks_mutex;
+    /// @brief The components the last opening asked for.
     std::string picked;
 };
+
+/// @brief Holds at most one recording lease, which opens streams of one packet.
 class Recordings final : public RecordingLeases {
 public:
+    /// @inheritdoc
     bool available() const noexcept override { return true; }
+    /// @inheritdoc
     std::expected<RecordingLease, ChannelOpenError> take(std::uint32_t channel) override
     {
         const std::scoped_lock lock(mutex_);
@@ -127,6 +182,7 @@ public:
         held = RecordingLease{std::string(fixed_id), channel, 0};
         return *held;
     }
+    /// @inheritdoc
     std::expected<void, ChannelOpenError> release(std::string_view id) override
     {
         const std::scoped_lock lock(mutex_);
@@ -137,7 +193,9 @@ public:
         held.reset();
         return {};
     }
+    /// @inheritdoc
     std::vector<RecordingLease> list() override { const std::scoped_lock lock(mutex_); return held ? std::vector<RecordingLease>{*held} : std::vector<RecordingLease>{}; }
+    /// @inheritdoc
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t channel, std::string_view id, const ComponentPicks& picks) override
     {
         {
@@ -146,11 +204,15 @@ public:
         }
         return open(channel, id);
     }
+    /// @brief Gets the components the last opening asked for.
+    /// @return The text of the picks.
     [[nodiscard]] std::string picks_text()
     {
         const std::scoped_lock lock(mutex_);
         return picked;
     }
+
+    /// @inheritdoc
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t channel, std::string_view id) override
     {
         const std::scoped_lock lock(mutex_);
@@ -173,17 +235,28 @@ public:
         fail_release = false;
         take_gone = false;
     }
+
+    /// @brief How many streams of a lease were opened.
     std::atomic<unsigned> opened{0};
+    /// @brief Makes every release fail.
     std::atomic<bool> fail_release{false};
     /// @brief Makes every take refuse as a tuner that was removed.
     std::atomic<bool> take_gone{false};
+
 private:
+    /// @brief Guards the lease and the picks.
     std::mutex mutex_;
+    /// @brief The lease held, if any.
     std::optional<RecordingLease> held;
+    /// @brief The components the last opening asked for.
     std::string picked;
 };
 
+/// @brief Holds both frontends over the fakes, started on free ports.
 struct Rig {
+    /// @brief Starts the frontends.
+    /// @param secret The token they are configured with, or empty.
+    /// @param times The times of their connections.
     explicit Rig(std::string secret, FrontendTimes times = {})
         : api(guide, lineup, logos, scans, recordings, std::move(secret), signal, devices, diagnostics),
           hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, diagnostics)
@@ -194,6 +267,8 @@ struct Rig {
         api_port = api.start("127.0.0.1", 0).value();
         hdhr_port = hdhr.start("127.0.0.1", 0).value();
     }
+
+    /// @brief Keeps the lines the frontends write.
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
 
     /// @brief Makes the rig as new: no lease held, no counter moved and no line written.
@@ -211,17 +286,30 @@ struct Rig {
         for (const auto& line : diagnostics->lines()) { text += line.message + "\n"; }
         return text;
     }
+
+    /// @brief The guide the native frontend reads.
     Guide guide;
+    /// @brief The line-up both frontends read.
     Lineup lineup;
+    /// @brief The logos the native frontend reads.
     qvn::application::LogoArchive logos = qvn::testing::memory_logos();
+    /// @brief The scans the frontends control.
     Scans scans;
+    /// @brief The signal the native frontend reads.
     SignalBoard signal{1};
+    /// @brief The devices the native frontend lists.
     Devices devices;
+    /// @brief The viewers the HDHomeRun frontend serves.
     Viewers viewers;
+    /// @brief The recording leases both frontends serve.
     Recordings recordings;
+    /// @brief The native frontend.
     NativeApiFrontend api;
+    /// @brief The HDHomeRun frontend.
     HdHomeRunFrontend hdhr;
+    /// @brief The port of the native frontend.
     std::uint16_t api_port{};
+    /// @brief The port of the HDHomeRun frontend.
     std::uint16_t hdhr_port{};
 };
 
@@ -234,12 +322,17 @@ Rig& fresh()
     return shared;
 }
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json contract()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/recordingLeaseCases.json");
     return nlohmann::json::parse(file);
 }
 
+/// @brief Sends the request of a case and checks the status and the body of the answer.
+/// @param rig The rig.
+/// @param test The case.
 void check_case(Rig& rig, const nlohmann::json& test)
 {
     const auto port = test.value("endpoint", "native") == "hdhomerun" ? rig.hdhr_port : rig.api_port;

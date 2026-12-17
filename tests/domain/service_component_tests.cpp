@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -15,51 +16,71 @@ namespace {
 /// @brief A visitor that counts the instances alive.
 class CountingVisitor final : public ServiceComponentVisitor<int> {
 public:
+    /// @brief Makes a visitor and counts it.
+    /// @param alive Counts the visitors alive.
     explicit CountingVisitor(int& alive) : alive_(alive) { ++alive_; }
+    /// @brief Stops counting the visitor.
     ~CountingVisitor() override { --alive_; }
     CountingVisitor(const CountingVisitor&) = delete;
     CountingVisitor& operator=(const CountingVisitor&) = delete;
 
+    /// @inheritdoc
     int visit(const VideoComponent&) override { return 1; }
+    /// @inheritdoc
     int visit(const AudioComponent&) override { return 2; }
+    /// @inheritdoc
     int visit(const SubtitleComponent&) override { return 3; }
+    /// @inheritdoc
     int visit(const TeletextComponent&) override { return 4; }
+    /// @inheritdoc
     int visit(const DataComponent&) override { return 5; }
 
 private:
+    /// @brief Counts the visitors alive.
     int& alive_;
 };
 
 /// @brief Describes a component by its kind and the fields that kind owns.
 class Describe final : public ServiceComponentVisitor<std::string> {
 public:
+    /// @inheritdoc
     std::string visit(const VideoComponent& component) override { return "video " + std::string(words_.name_of(component.codec())); }
+    /// @inheritdoc
     std::string visit(const AudioComponent& component) override
     {
         return "audio " + std::string(words_.name_of(component.codec())) + " " + component.language().text() + " " + std::string(words_.name_of(component.purpose()));
     }
+    /// @inheritdoc
     std::string visit(const SubtitleComponent& component) override
     {
         return "subtitle " + component.language().text() + " " + std::string(words_.name_of(component.style())) + " " + std::to_string(component.composition_page()) + "/" +
             std::to_string(component.ancillary_page());
     }
+    /// @inheritdoc
     std::string visit(const TeletextComponent& component) override
     {
         return "teletext " + component.language().text() + " " + std::string(words_.name_of(component.purpose())) + " " + std::to_string(component.page());
     }
+    /// @inheritdoc
     std::string visit(const DataComponent& component) override { return "data " + std::to_string(component.stream_type()); }
 
 private:
+    /// @brief Names the codecs and styles.
     ServiceVocabulary words_;
 };
 
 /// @brief Answers with a value that cannot be copied.
 class Boxing final : public ServiceComponentVisitor<std::unique_ptr<std::uint16_t>> {
 public:
+    /// @inheritdoc
     std::unique_ptr<std::uint16_t> visit(const VideoComponent& component) override { return std::make_unique<std::uint16_t>(component.pid()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint16_t> visit(const AudioComponent& component) override { return std::make_unique<std::uint16_t>(component.pid()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint16_t> visit(const SubtitleComponent& component) override { return std::make_unique<std::uint16_t>(component.pid()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint16_t> visit(const TeletextComponent& component) override { return std::make_unique<std::uint16_t>(component.pid()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint16_t> visit(const DataComponent& component) override { return std::make_unique<std::uint16_t>(component.pid()); }
 };
 
@@ -109,11 +130,15 @@ TEST_CASE("A component reports the packet identifier it was made with, and a vis
 
 TEST_CASE("A component implementation that does not dispatch is refused", "[domain][component]")
 {
+    /// @brief A component that does not dispatch to a visitor.
     class Silent final : public ServiceComponent {
     public:
+        /// @brief Makes a component.
+        /// @param pid The packet identifier.
         explicit Silent(PacketId pid) : ServiceComponent(pid) {}
 
     private:
+        /// @inheritdoc
         void dispatch_to(const DispatchBase&) const override {}
     } silent(PacketId(0x100));
     Describe describe;

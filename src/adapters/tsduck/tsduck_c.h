@@ -24,6 +24,7 @@ extern "C" {
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
 enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 8 };
+/** @brief The statuses of the calls: success, then one for each refusal of the tuner and one for an invalid request. */
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8, QVN_TD_NO_SERVICE_TABLE = 9 };
 // The layout of the cancel status is fixed.
 static_assert(QVN_TD_CANCELLED == 8);
@@ -38,9 +39,13 @@ enum : int32_t { QVN_TD_TERRESTRIAL = QVN_NATIVE_TERRESTRIAL, QVN_TD_CABLE = QVN
 /** @brief Measure units; absent means that the driver supplies no value. */
 enum : int32_t { QVN_TD_ABSENT = QVN_NATIVE_ABSENT, QVN_TD_COUNTER = QVN_NATIVE_COUNTER, QVN_TD_PERCENT = QVN_NATIVE_PERCENT, QVN_TD_MILLIDECIBEL = QVN_NATIVE_MILLIDECIBEL };
 
+/** @brief A tuner of a device or of a recording, read and tuned one call at a time. */
 typedef struct qvn_td_tuner qvn_td_tuner;
+/** @brief A multiplex that is received on a thread of its own. */
 typedef struct qvn_td_stream qvn_td_stream;
+/** @brief The filter that keeps the packets of one service. */
 typedef struct qvn_td_filter qvn_td_filter;
+/** @brief The reader that decodes the events of the packets it is given. */
 typedef struct qvn_td_event_reader qvn_td_event_reader;
 
 /** @brief UTF-8 bytes, not necessarily terminated. */

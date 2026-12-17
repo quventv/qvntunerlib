@@ -50,6 +50,7 @@ public:
     /// @param logo The logo; the record borrows its image.
     /// @return The record.
     [[nodiscard]] qvn_logo_info of(const qvntuner::Logo& logo) const;
+
     /// @brief Maps the channel of an entry of the guide.
     /// @param entry The entry.
     /// @return The record.

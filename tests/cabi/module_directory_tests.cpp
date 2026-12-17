@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -8,6 +9,8 @@
 
 namespace {
 
+/// @brief Gets the folder of the executable that runs the cases.
+/// @return The folder, found by the system call and not by the library.
 std::filesystem::path folder_of_the_running_executable()
 {
 #if defined(_WIN32)

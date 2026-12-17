@@ -97,7 +97,13 @@ concept LeaseClaim = (SharedClaim<Claim> || WholeTunerClaim<Claim>) && std::same
 template <LeaseClaim Claim>
 class Lease final {
 public:
+    /// @brief Takes the share of another lease, which is left released.
+    /// @param other The lease to take it from.
     Lease(Lease&& other) noexcept : share_(std::move(other.share_)), owner_(other.owner_) {}
+
+    /// @brief Releases the share held and takes the one of another lease.
+    /// @param other The lease to take it from.
+    /// @return This lease.
     Lease& operator=(Lease&& other) noexcept
     {
         if (this != &other) {
@@ -109,6 +115,8 @@ public:
     }
     Lease(const Lease&) = delete;
     Lease& operator=(const Lease&) = delete;
+
+    /// @brief Gives the share back.
     ~Lease() { release(); }
 
     /// @brief Gets the tuner the share is on.
@@ -127,11 +135,17 @@ public:
 private:
     friend class MultiplexSharing;
 
+    /// @brief Holds a share that was taken.
+    /// @param owner The sharing that gave it.
+    /// @param share The share.
     Lease(MultiplexSharing& owner, std::shared_ptr<TunerShare> share) noexcept : share_(std::move(share)), owner_(&owner) {}
 
+    /// @brief Gives the share back, once.
     void release() noexcept;
 
+    /// @brief The share; null once the lease was moved or released.
     std::shared_ptr<TunerShare> share_;
+    /// @brief The sharing that gave it.
     MultiplexSharing* owner_;
 };
 
@@ -265,14 +279,21 @@ private:
 
     /// @brief The slot chosen for a multiplex, and whom it is taken from; the end of the slots when there is none.
     struct Choice {
+        /// @brief The slot.
         std::vector<Slot>::iterator slot;
+        /// @brief Whom it is taken from.
         Preemption preemption = Preemption::none;
     };
 
     /// @brief Chooses the slot a multiplex is taken in: its own, a free one, a refresh's, a viewers' one, a scan's.
+    /// @param multiplex The multiplex to read.
+    /// @param requester What the share is taken for.
+    /// @return The slot and whom it is taken from.
     [[nodiscard]] Choice choose_slot(const MultiplexKey& multiplex, Requester requester);
 
     /// @brief Asks the holder of a reservation to let go and waits for it, with the slot marked as handed off.
+    /// @param lock The lock of the sharing, held, which the wait releases.
+    /// @param slot The slot whose reservation is asked.
     /// @return `true` when the reservation was given up in time.
     [[nodiscard]] bool wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot);
 

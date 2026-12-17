@@ -25,9 +25,14 @@ struct qvntuner::RecordingLease::State {
     {
     }
 
+    /// @brief The opaque identifier.
     std::string id;
+    /// @brief The number of the channel.
     std::uint32_t channel;
+    /// @brief The index of the tuner.
     std::size_t tuner;
+    /// @brief Gives the tuner back; empty once it ran.
     std::function<std::expected<void, Error>()> releaser;
+    /// @brief The port of the session.
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;
 };

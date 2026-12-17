@@ -6,16 +6,14 @@
 # Fails for a route, member or export no row names,
 # and for a name that its surface does not hold.
 cmake_minimum_required(VERSION 3.31)
+include("${CMAKE_CURRENT_LIST_DIR}/../support/ListSafe.cmake")
 
 set(watched_classes Session ChannelStream RecordingLease Server Subscription BackendCatalog)
 
 # Reads a file as lines with list syntax spelled out.
 function(read_lines file out)
     file(READ "${file}" text)
-    string(REPLACE ";" "<semi>" text "${text}")
-    string(REPLACE "[" "<lb>" text "${text}")
-    string(REPLACE "]" "<rb>" text "${text}")
-    string(REPLACE "\r" "" text "${text}")
+    list_safe_text("${text}" text)
     string(REPLACE "\n" ";" text "${text}")
     set(${out} "${text}" PARENT_SCOPE)
 endfunction()

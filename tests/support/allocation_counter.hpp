@@ -24,6 +24,7 @@ public:
     [[nodiscard]] std::size_t made() const noexcept;
 
 private:
+    /// @brief The allocations made since the scope began.
     std::size_t made_ = 0;
 };
 

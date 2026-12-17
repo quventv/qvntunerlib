@@ -17,8 +17,12 @@
 
 namespace {
 
+/// @brief The packet identifier of the programme map.
 constexpr ts::PID map_pid = 0x100;
 
+/// @brief Feeds packets to the programmes.
+/// @param programmes The programmes.
+/// @param packets The packets.
 void feed(qvn::adapters::ServiceProgrammes& programmes, ts::TSPacketVector& packets)
 {
     for (const ts::TSPacket& packet : packets) { programmes.feed(packet); }
@@ -26,6 +30,10 @@ void feed(qvn::adapters::ServiceProgrammes& programmes, ts::TSPacketVector& pack
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     if (size == 0) { return 0; }

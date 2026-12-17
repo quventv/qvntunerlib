@@ -31,6 +31,10 @@ public:
     [[nodiscard]] std::vector<std::string> hdhomerun(const domain::ServiceDetails& details) const;
 
 private:
+    /// @brief Writes the members every entry has, without the braces.
+    /// @param listed The numbered service.
+    /// @param logos Says which logo the service has.
+    /// @return The members, separated by commas.
     [[nodiscard]] std::string members(const application::NumberedService& listed, const application::LogoCatalogue& logos) const;
 };
 

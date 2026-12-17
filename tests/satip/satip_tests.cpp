@@ -1,30 +1,36 @@
-#include <format>
-#include <limits>
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/pattern_formatter.h>
 #include <spdlog/sinks/ostream_sink.h>
-#include <sstream>
-#include <thread>
 
+#include "../support/eventually.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "../support/rejecting_log_sink.hpp"
+#include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_keepalive.hpp"
 #include "adapters/satip/satip_query.hpp"
-#include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
 #include "adapters/spdlog_diagnostics.hpp"
 #include "application/log_failure_counter.hpp"
-#include "../support/eventually.hpp"
-#include "fake_satip.hpp"
-#include "../support/recording_diagnostics.hpp"
-#include "../support/rejecting_log_sink.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "fake_satip.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;

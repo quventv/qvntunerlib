@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -12,13 +13,20 @@ namespace qvn::testing {
 /// @brief Remembers what it was told when it was made, and makes nothing; it has two tuners.
 class ToldBackend final : public application::TunerBackend {
 public:
+    /// @brief Takes the request.
+    /// @param request What the backend was told.
     explicit ToldBackend(application::BackendRequest request) : told(std::move(request)) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::size_t tuners() const override { return 2; }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return nullptr; }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts&) const override { return nullptr; }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override { return nullptr; }
 
+    /// @brief What the backend was told when it was made.
     application::BackendRequest told{std::make_shared<application::SilentDiagnostics>()};
 };
 

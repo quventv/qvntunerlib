@@ -16,6 +16,9 @@ LineupGuide::LineupGuide(const LineupSource& lineup, const GuideEventSource& eve
 namespace {
 
 /// @brief Tells whether two line-ups name the same services under the same numbers.
+/// @param left The first line-up.
+/// @param right The second line-up.
+/// @return True when every position holds the same number, identifiers and name.
 bool same(const std::vector<NumberedService>& left, const std::vector<NumberedService>& right)
 {
     return std::ranges::equal(left, right, [](const NumberedService& a, const NumberedService& b) {

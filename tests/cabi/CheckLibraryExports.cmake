@@ -1,6 +1,7 @@
 # Refuses a library that exports unlisted symbols.
 # Arguments: LIBRARY, EXPORTS and NM (APPLE) or OBJDUMP.
 cmake_minimum_required(VERSION 3.31)
+include("${CMAKE_CURRENT_LIST_DIR}/../support/ListSafe.cmake")
 
 file(STRINGS "${EXPORTS}" listed REGEX "^qvn_")
 if(OBJDUMP)
@@ -17,9 +18,7 @@ if(NOT status EQUAL 0)
     message(FATAL_ERROR "The tool that lists the exports of ${LIBRARY} failed with ${status}.")
 endif()
 
-string(REPLACE ";" "<semi>" output "${output}")
-string(REPLACE "[" "<lb>" output "${output}")
-string(REPLACE "]" "<rb>" output "${output}")
+list_safe_text("${output}" output)
 string(REPLACE "\n" ";" lines "${output}")
 set(exported)
 foreach(line IN LISTS lines)

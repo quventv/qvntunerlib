@@ -16,7 +16,7 @@ public:
     /// @return The count, or nothing for none or for more than 255.
     [[nodiscard]] static std::optional<AnnouncedTuners> of(std::size_t tuners) noexcept
     {
-        if (tuners == 0 || tuners > 255) { return std::nullopt; }
+        if (tuners == 0 || tuners > most) { return std::nullopt; }
         return AnnouncedTuners(static_cast<std::uint8_t>(tuners));
     }
 
@@ -25,8 +25,14 @@ public:
     [[nodiscard]] std::uint8_t count() const noexcept { return count_; }
 
 private:
+    /// @brief The most tuners a discovery answer names.
+    static constexpr std::size_t most = 255;
+
+    /// @brief Holds a count already checked.
+    /// @param count The count, from 1 to 255.
     explicit AnnouncedTuners(std::uint8_t count) noexcept : count_(count) {}
 
+    /// @brief The count.
     std::uint8_t count_;
 };
 

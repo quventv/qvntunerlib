@@ -139,4 +139,5 @@ qvntuner::Error ErrorMapping::of(const application::LocateRefusal& refusal) cons
     }
     std::unreachable();
 }
+
 } // namespace qvn::session

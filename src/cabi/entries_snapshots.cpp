@@ -15,6 +15,10 @@ using qvn::cabi::Records;
 namespace {
 
 /// @brief Gets the event of an entry of a guide snapshot, or nothing for a position or slot it does not have.
+/// @param guide The snapshot, or null.
+/// @param index The position of the entry.
+/// @param slot 0 for the event on the air, 1 for the next one.
+/// @return The event, or null.
 const qvntuner::GuideEvent* event_of(const qvn_guide* guide, uint64_t index, uint32_t slot)
 {
     if (guide == nullptr || index >= guide->entries.size() || slot > 1) { return nullptr; }

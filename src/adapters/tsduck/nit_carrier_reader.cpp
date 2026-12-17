@@ -27,6 +27,9 @@ namespace {
 
 using Carrier = std::shared_ptr<const domain::Multiplex>;
 
+/// @brief Gets the polarisation a descriptor states.
+/// @param value The polarisation of TSDuck.
+/// @return The polarisation, or nothing for none, automatic or a value this build does not know.
 std::optional<domain::Polarisation> polarisation(ts::Polarization value)
 {
     switch (value) {
@@ -41,6 +44,9 @@ std::optional<domain::Polarisation> polarisation(ts::Polarization value)
     return std::nullopt;
 }
 
+/// @brief Makes the carrier the delivery descriptors of a transport stream describe.
+/// @param args What the descriptors said.
+/// @return The carrier, or null when a field the system needs is missing or out of range, or for a system the library does not tune.
 Carrier described_carrier(const ts::ModulationArgs& args)
 {
     if (!args.frequency || !args.delivery_system) { return {}; }
@@ -64,8 +70,11 @@ Carrier described_carrier(const ts::ModulationArgs& args)
     return {};
 }
 
+/// @brief Collects the PAT, the NIT it points to and the SDT of a live carrier.
 class LiveNetworkTables final : private ts::TableHandlerInterface {
 public:
+    /// @brief Makes the collector.
+    /// @param duck The decoder context; it outlives the collector.
     explicit LiveNetworkTables(ts::DuckContext& duck) : duck_(duck), demux_(duck, this)
     {
         demux_.addPID(ts::PID_PAT);
@@ -73,12 +82,19 @@ public:
         demux_.addPID(ts::PID_SDT);
     }
 
+    /// @brief Gives a packet to the demultiplexer.
+    /// @param packet The packet.
     void feed(const ts::TSPacket& packet) { demux_.feedPacket(packet); }
+    /// @brief Tells whether the tables are all in.
+    /// @return True once the SDT is of the transport stream the PAT names and a NIT arrived.
     [[nodiscard]] bool complete() const noexcept { return pat_transport_ && nit && sdt && sdt->ts_id == *pat_transport_; }
+    /// @brief The NIT of the actual network, once read.
     std::unique_ptr<ts::NIT> nit;
+    /// @brief The SDT of the actual transport stream, once read.
     std::unique_ptr<ts::SDT> sdt;
 
 private:
+    /// @inheritdoc
     void handleTable(ts::SectionDemux&, const ts::BinaryTable& table) override
     {
         if (table.tableId() == ts::TID_PAT) {
@@ -107,6 +123,7 @@ private:
     std::optional<std::uint16_t> pat_transport_;
 };
 
+/// @brief Names a group of pipes: the frequency, the width and the system identifier.
 using PipeGroup = std::tuple<std::uint64_t, std::uint32_t, std::uint16_t>;
 
 /// @brief Keeps each carrier once, in the order it was first described.
@@ -228,6 +245,12 @@ public:
     }
 
 private:
+    /// @brief Records the pipe of a descriptor at each frequency it names.
+    /// @param t2 The descriptor.
+    /// @param width The bandwidth in hertz.
+    /// @param frequencies The frequencies of the descriptor.
+    /// @param role Whether the descriptor belongs to the transport stream being read.
+    /// @param current_hertz The frequency of the carrier being read.
     void note(const ts::T2DeliverySystemDescriptor& t2, std::uint32_t width, const std::vector<std::uint64_t>& frequencies, TransportRole role,
         std::uint64_t current_hertz)
     {
@@ -265,6 +288,7 @@ NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::NIT& nit, co
     found.publish(current, transport, requested, carriers, result);
     return result;
 }
+
 NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::TSScanner& scanner, const domain::Multiplex& current) const
 {
     std::shared_ptr<ts::NIT> nit;
@@ -294,6 +318,7 @@ std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(
     if (!tables.complete()) { return NitCarriers{}; }
     return read(duck, *tables.nit, current, ts::TransportStreamId(tables.sdt->ts_id, tables.sdt->onetw_id));
 }
+
 std::expected<void, application::TunerError> verify_pipe(std::optional<domain::Plp> selected,
     const NitCarriers& announced, PipeConfirmation confirmation)
 {

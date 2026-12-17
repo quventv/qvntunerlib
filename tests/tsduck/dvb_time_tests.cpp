@@ -1,5 +1,6 @@
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -13,8 +14,10 @@ using qvn::adapters::DvbTime;
 
 namespace {
 
+/// @brief The bytes of a field.
 using Bytes = std::vector<std::uint8_t>;
 
+/// @brief The day the packed dates of the cases name.
 const std::chrono::sys_seconds day = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7);
 
 } // namespace

@@ -24,6 +24,7 @@ public:
     [[nodiscard]] constexpr std::uint8_t reverse(std::uint8_t value) const noexcept { return table_[value]; }
 
 private:
+    /// @brief The reversed byte of each byte.
     std::array<std::uint8_t, 256> table_{};
 };
 

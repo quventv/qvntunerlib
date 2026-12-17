@@ -14,9 +14,12 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The path of the probe, for both verbs.
 constexpr std::string_view probe_path = "/api/v1/signal/probe";
 
-// Reads the text carrier of a body, or nothing.
+/// @brief Reads the text carrier of a body.
+/// @param body The body of the request.
+/// @return The text, or nothing when the body is no object with a text `carrier`.
 [[nodiscard]] std::optional<std::string> carrier_of(const std::string& body)
 {
     const auto parsed = nlohmann::json::parse(body, nullptr, false);

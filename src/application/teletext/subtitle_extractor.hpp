@@ -99,20 +99,35 @@ public:
     }
 
 private:
+    /// @brief The subtitle on show.
     struct Shown {
+        /// @brief The time stamp of the page that showed it.
         Pts start;
+        /// @brief The lines of text.
         std::vector<std::string> lines;
     };
 
     /// @brief How long a cue lasted and whether a page measured it or the limit did.
     struct CueLength {
-        enum class Kind { measured, capped };
+        /// @brief Names what ended the cue.
+        enum class Kind {
+            /// @brief A later page ended it.
+            measured,
+            /// @brief No page did within the limit.
+            capped,
+        };
 
+        /// @brief What ended the cue.
         Kind kind;
+        /// @brief How long it lasted, in 90 kHz ticks.
         std::uint64_t ticks;
     };
 
+    /// @brief Reads the boxed lines of a page.
+    /// @param page The page.
+    /// @return The lines, trimmed, with none empty.
     [[nodiscard]] std::vector<std::string> lines_of(const TeletextPage& page) const;
+
     /// @brief Tells whether a page shows again the text that is already shown.
     /// @details A page without a time stamp never repeats it: nothing measures it against the longest cue. `page` counts such a page as
     /// untimed before it asks, and leaves the subtitle shown alone.
@@ -120,13 +135,26 @@ private:
     /// @param lines The boxed lines of the page.
     /// @return `true` for a page that is not erased, with the same lines, inside the longest cue.
     [[nodiscard]] bool repeats_shown(const TeletextPage& page, const std::vector<std::string>& lines) const;
+
+    /// @brief Measures how long a cue lasted.
+    /// @param start The time stamp of the page that showed it.
+    /// @param at The time stamp of the page that ended it, or nothing when none did.
+    /// @return The length, capped at `max_cue_ticks`.
     [[nodiscard]] static CueLength length_of(Pts start, std::optional<Pts> at) noexcept;
+
+    /// @brief Ends the subtitle on show, handing it on unless it lasted no time.
+    /// @param at The time stamp of the page that ended it, or nothing when none did.
     void end(std::optional<Pts> at);
 
+    /// @brief The magazine of the subtitle page.
     std::uint8_t magazine_;
+    /// @brief The number of the subtitle page.
     std::uint8_t page_number_;
+    /// @brief Takes the cues.
     TeletextCueSink& sink_;
+    /// @brief Counts what was done.
     TeletextCueStats& stats_;
+    /// @brief The subtitle on show, if any.
     std::optional<Shown> shown_;
 };
 

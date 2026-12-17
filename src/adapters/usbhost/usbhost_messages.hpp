@@ -26,8 +26,9 @@ inline constexpr std::size_t identifier_digits = 4;
 inline constexpr std::size_t deepest_port_path = 7;
 /// @brief The longest serial number an identity may carry, in characters.
 inline constexpr std::size_t longest_serial = 64;
-/// @brief The printable ASCII range of a serial number.
+/// @brief The first printable ASCII character of a serial number, the space.
 inline constexpr char first_printable = 0x20;
+/// @brief The last printable ASCII character of a serial number, the tilde.
 inline constexpr char last_printable = 0x7E;
 
 /// @brief Builds the tune command of the bridge for a carrier.
@@ -39,6 +40,7 @@ public:
     [[nodiscard]] std::optional<Json> command(const domain::Multiplex& mux) { return mux.accept(*this); }
 
 private:
+    /// @inheritdoc
     std::optional<Json> visit(const domain::TerrestrialMultiplex& mux) override
     {
         if (mux.frequency().hertz() > highest_terrestrial_hertz || !std::ranges::contains(terrestrial_widths_hertz, mux.bandwidth_hertz())) {
@@ -51,6 +53,7 @@ private:
         }
         return std::optional<Json>(std::in_place, std::move(request));
     }
+    /// @inheritdoc
     std::optional<Json> visit(const domain::CableMultiplex& mux) override
     {
         constexpr std::uint32_t lowest_rate = 100'000;
@@ -61,7 +64,9 @@ private:
         return std::optional<Json>(std::in_place, Json{{"command", "tune"}, {"delivery_system", "DVBC"},
             {"frequency_hz", mux.frequency().hertz()}, {"symbol_rate", mux.symbol_rate()}});
     }
+    /// @inheritdoc
     std::optional<Json> visit(const domain::SatelliteMultiplex&) override { return std::nullopt; }
+    /// @inheritdoc
     std::optional<Json> visit(const domain::AtscMultiplex&) override { return std::nullopt; }
 };
 

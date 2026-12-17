@@ -18,6 +18,8 @@ class CarrierAlternatives final {
 public:
     /// @brief Initializes a group with a first candidate and any fallback candidates.
     /// @details Precondition: no candidate is null and all name one frequency.
+    /// @param first The candidate tried first.
+    /// @param rest The fallbacks, in order.
     explicit CarrierAlternatives(std::shared_ptr<const domain::Multiplex> first,
         std::vector<std::shared_ptr<const domain::Multiplex>> rest = {})
         : candidates_{std::move(first)}
@@ -29,6 +31,7 @@ public:
     }
 
     /// @brief Gets the candidates, in the order of tuning preference.
+    /// @return The candidates.
     [[nodiscard]] std::span<const std::shared_ptr<const domain::Multiplex>> candidates() const noexcept { return candidates_; }
 
 private:
@@ -41,9 +44,11 @@ public:
     virtual ~CarrierPlan() = default;
 
     /// @brief Gets nonempty carrier groups in the order to ask them.
+    /// @return The groups.
     [[nodiscard]] virtual std::vector<CarrierAlternatives> groups() const = 0;
 
     /// @brief Gets every candidate, in group and preference order.
+    /// @return The candidates.
     [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> carriers() const
     {
         std::vector<std::shared_ptr<const domain::Multiplex>> result;

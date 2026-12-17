@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace qvn::host {
 
@@ -37,6 +38,7 @@ public:
     [[nodiscard]] std::size_t remove_leftovers(std::chrono::seconds age) const;
 
 private:
+    /// @brief The file all readers see.
     std::filesystem::path path_;
 };
 

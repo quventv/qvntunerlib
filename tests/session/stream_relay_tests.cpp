@@ -1,17 +1,20 @@
+#include <chrono>
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/eventually.hpp"
-#include "manual_steady_clock.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/signal_board.hpp"
+#include "manual_steady_clock.hpp"
 #include "recording_diagnostics.hpp"
 #include "session/stream_relay.hpp"
 
@@ -24,11 +27,13 @@ namespace {
 /// @brief Lists two devices and puts each tuner on the device of its index.
 class PairedInventory final : public qvn::application::DeviceInventory {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<qvn::application::TunerDevice>, TunerError> list() const override
     {
         return std::vector<qvn::application::TunerDevice>{{"A", "", {}}, {"B", "", {}}};
     }
 
+    /// @inheritdoc
     [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const qvn::application::TunerDevice>) const override
     {
         return tuner;
@@ -38,12 +43,15 @@ public:
 /// @brief Keeps every event it is given.
 class Collected final : public qvntuner::EventSink {
 public:
+    /// @inheritdoc
     void deliver(const qvntuner::Event& event) noexcept override
     {
         const std::scoped_lock lock(mutex_);
         events_.push_back(event);
     }
 
+    /// @brief Gets the events heard so far.
+    /// @return The events, in order.
     [[nodiscard]] std::vector<qvntuner::Event> events() const
     {
         const std::scoped_lock lock(mutex_);
@@ -51,13 +59,20 @@ public:
     }
 
 private:
+    /// @brief Guards the events.
     mutable std::mutex mutex_;
+    /// @brief The events heard.
     std::vector<qvntuner::Event> events_;
 };
 
+/// @brief A directory of two devices over a relay and the bus it publishes to.
 struct Rig {
+    /// @brief Reads the directory once, so that its devices exist.
     Rig() { REQUIRE(directory.list()); }
 
+    /// @brief Reads the status of a device.
+    /// @param device The position of the device.
+    /// @return The status.
     [[nodiscard]] DeviceStatus status_of(std::size_t device)
     {
         const auto listed = directory.list();
@@ -65,12 +80,19 @@ struct Rig {
         return (*listed)[device].status;
     }
 
+    /// @brief The inventory.
     PairedInventory inventory;
+    /// @brief The clock.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief The sharing of the tuners.
     qvn::application::MultiplexSharing sharing{2, 100ms};
+    /// @brief The signal board.
     qvn::application::SignalBoard signal{2};
+    /// @brief The directory of the devices.
     qvn::application::DeviceDirectory directory{inventory, sharing, signal, clock};
+    /// @brief The bus of events.
     qvn::session::SessionEventBus bus{std::make_shared<qvn::testing::RecordingDiagnostics>(), 2, 16};
+    /// @brief The relay under test.
     qvn::session::StreamRelay relay{bus, directory};
 };
 

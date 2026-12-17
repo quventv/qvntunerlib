@@ -17,6 +17,7 @@ struct ServiceIdentity {
     ServiceId service;
 
     /// @brief Orders two identities by network, then stream, then service.
+    /// @return The ordering.
     [[nodiscard]] friend constexpr auto operator<=>(const ServiceIdentity&, const ServiceIdentity&) noexcept = default;
 };
 

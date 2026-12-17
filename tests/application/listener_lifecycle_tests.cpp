@@ -11,9 +11,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/precondition_trap.hpp"
 #include "application/listener_lifecycle.hpp"
 #include "recording_diagnostics.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::DiagnosticLevel;
@@ -24,34 +24,49 @@ namespace {
 /// @brief Binds as the case says and counts what the lifecycle asked of it.
 class ScriptedListener final : public application::ListenerLifecycle {
 public:
+    /// @brief Binds a port as the case says.
     using Bind = std::function<std::expected<std::uint16_t, FrontendError>(const std::string&, std::uint16_t)>;
 
+    /// @brief Makes the listener.
+    /// @param diagnostics The port the lifecycle writes to.
+    /// @param bind What a bind answers.
     ScriptedListener(std::shared_ptr<application::Diagnostics> diagnostics, Bind bind)
         : ListenerLifecycle(std::move(diagnostics)), bind_(std::move(bind)) {}
 
     /// @brief Counts the binds the lifecycle asked for.
+    /// @return The count.
     [[nodiscard]] unsigned binds() const noexcept { return binds_; }
+
     /// @brief Counts the shutdowns the lifecycle asked for.
+    /// @return The count.
     [[nodiscard]] unsigned shutdowns() const noexcept { return shutdowns_; }
 
 protected:
+    /// @inheritdoc
     [[nodiscard]] std::string_view name() const override { return "probe"; }
 
 private:
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) override
     {
         ++binds_;
         return bind_(host, port);
     }
 
+    /// @inheritdoc
     void shutdown() override { ++shutdowns_; }
 
+    /// @brief What a bind answers.
     Bind bind_;
+    /// @brief The binds asked for.
     unsigned binds_ = 0;
+    /// @brief The shutdowns asked for.
     unsigned shutdowns_ = 0;
 };
 
 /// @brief Answers with the port of each start in turn, or refuses where the script holds none.
+/// @param script The answers, in order.
+/// @return The function that binds.
 ScriptedListener::Bind answers(std::vector<std::expected<std::uint16_t, FrontendError>> script)
 {
     return [script = std::move(script), next = std::size_t{0}](const std::string&, std::uint16_t) mutable {

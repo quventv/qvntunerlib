@@ -49,6 +49,9 @@ private:
     static constexpr char anchor = 0;
 
 #if defined(_WIN32)
+    /// @brief Gets the folder of a loaded module.
+    /// @param module The module, or null for the executable.
+    /// @return The folder, or nothing when the system gives no path or one longer than the buffer.
     [[nodiscard]] static std::optional<std::filesystem::path> folder_of(HMODULE module)
     {
         std::wstring file(32768, L'\0');
@@ -58,6 +61,8 @@ private:
         return std::filesystem::path(file).parent_path();
     }
 
+    /// @brief Gets the folder of the module that holds `anchor`.
+    /// @return The folder, or nothing.
     [[nodiscard]] std::optional<std::filesystem::path> of_module() const
     {
         HMODULE module = nullptr;
@@ -66,8 +71,13 @@ private:
         return folder_of(module);
     }
 
+    /// @brief Gets the folder of the executable.
+    /// @return The folder, or nothing.
     [[nodiscard]] std::optional<std::filesystem::path> of_executable() const { return folder_of(nullptr); }
 #else
+    /// @brief Gets the folder of a file, resolving every link.
+    /// @param file The file.
+    /// @return The folder, or nothing when the file cannot be resolved.
     [[nodiscard]] static std::optional<std::filesystem::path> folder_of(const std::string& file)
     {
         std::error_code error;
@@ -76,6 +86,8 @@ private:
         return resolved.parent_path();
     }
 
+    /// @brief Gets the folder of the module that holds `anchor`.
+    /// @return The folder, or nothing.
     [[nodiscard]] std::optional<std::filesystem::path> of_module() const
     {
         Dl_info information{};
@@ -83,6 +95,8 @@ private:
         return folder_of(information.dli_fname);
     }
 
+    /// @brief Gets the folder of the executable.
+    /// @return The folder, or nothing.
     [[nodiscard]] std::optional<std::filesystem::path> of_executable() const
     {
         std::uint32_t size = 0;

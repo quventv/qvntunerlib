@@ -13,6 +13,7 @@ using adapters::PendingDetails;
 
 namespace {
 
+/// @brief The instant the events are placed at.
 const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Makes an event whose details name it by their extended description.

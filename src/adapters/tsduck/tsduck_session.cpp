@@ -29,16 +29,24 @@ constexpr std::string_view unsupported_system = "tuner.unsupported_system";
 /// @brief Retains the last TSDuck error.
 class FailureReport final : public ts::Report {
 public:
+    /// @brief Makes a report that keeps the last error.
     FailureReport() : ts::Report(ts::Severity::Info) {}
 
+    /// @brief Forgets the last error.
     void clear() { last_.clear(); }
+    /// @brief Keeps a cause TSDuck did not report.
+    /// @param text The cause.
     void note(std::string_view text) { last_ = text; }
+    /// @brief Gets the last error.
+    /// @return The text, empty when none.
     [[nodiscard]] const std::string& last() const noexcept { return last_; }
 
-    // Unknown messages use the generic failure.
+    /// @brief Names the last error; unknown messages use the generic failure.
+    /// @return The failure.
     [[nodiscard]] TunerError reason() const { return tuner_error_from_report(last_); }
 
 protected:
+    /// @inheritdoc
     void writeLog(int severity, const ts::UString& message) override
     {
         if (severity <= ts::Severity::Error) {
@@ -53,9 +61,13 @@ private:
 /// @brief Maps a multiplex to TSDuck modulation arguments.
 class Modulation final : private domain::MultiplexVisitor<ts::ModulationArgs> {
 public:
+    /// @brief Makes the arguments that tune a multiplex.
+    /// @param multiplex The multiplex.
+    /// @return The arguments.
     [[nodiscard]] ts::ModulationArgs of(const domain::Multiplex& multiplex) { return multiplex.accept(*this); }
 
 private:
+    /// @inheritdoc
     ts::ModulationArgs visit(const domain::TerrestrialMultiplex& multiplex) override
     {
         ts::ModulationArgs args;
@@ -68,6 +80,7 @@ private:
         return args;
     }
 
+    /// @inheritdoc
     ts::ModulationArgs visit(const domain::CableMultiplex& multiplex) override
     {
         ts::ModulationArgs args;
@@ -77,6 +90,7 @@ private:
         return args;
     }
 
+    /// @inheritdoc
     ts::ModulationArgs visit(const domain::SatelliteMultiplex& multiplex) override
     {
         ts::ModulationArgs args;
@@ -87,6 +101,7 @@ private:
         return args;
     }
 
+    /// @inheritdoc
     ts::ModulationArgs visit(const domain::AtscMultiplex& multiplex) override
     {
         ts::ModulationArgs args;
@@ -96,6 +111,9 @@ private:
         return args;
     }
 
+    /// @brief Gets the polarisation of TSDuck.
+    /// @param polarisation The polarisation.
+    /// @return The value of TSDuck.
     static ts::Polarization polarity_of(domain::Polarisation polarisation)
     {
         switch (polarisation) {
@@ -115,21 +133,39 @@ private:
 /// @brief Forwards the scanner's complete tuner role and observes live reception.
 class ObservedScannerTuner final : public ts::Tuner {
 public:
+    /// @brief Wraps the tuner of a session.
+    /// @param duck The decoder context.
+    /// @param tuner The tuner; it outlives this object.
+    /// @param session The session, which gives the lock wait and the signal.
+    /// @param carrier The carrier being scanned.
+    /// @param observer Takes the signal readings, or null.
+    /// @param programmes Takes the packets of the programme maps.
     ObservedScannerTuner(ts::DuckContext& duck, ts::Tuner& tuner, TsduckSession& session,
         const domain::Multiplex& carrier, application::ScanSignalObserver* observer, ServiceProgrammes& programmes)
         : ts::Tuner(duck), tuner_(tuner), session_(session), carrier_(carrier), observer_(observer), programmes_(programmes) {}
 
+    /// @inheritdoc
     bool open(const ts::UString& name, bool info_only) override { return tuner_.open(name, info_only); }
+    /// @inheritdoc
     bool close(bool silent) override { return tuner_.close(silent); }
+    /// @inheritdoc
     bool isOpen() const override { return tuner_.isOpen(); }
+    /// @inheritdoc
     bool infoOnly() const override { return tuner_.infoOnly(); }
+    /// @inheritdoc
     const ts::DeliverySystemSet& deliverySystems() const override { return tuner_.deliverySystems(); }
+    /// @inheritdoc
     ts::UString deviceName() const override { return tuner_.deviceName(); }
+    /// @inheritdoc
     ts::UString deviceInfo() const override { return tuner_.deviceInfo(); }
+    /// @inheritdoc
     ts::UString devicePath() const override { return tuner_.devicePath(); }
+    /// @inheritdoc
     bool getSignalState(ts::SignalState& state) override { return tuner_.getSignalState(state); }
+    /// @inheritdoc
     bool tune(ts::ModulationArgs& parameters) override { return tuner_.tune(parameters); }
 
+    /// @inheritdoc
     bool start() override
     {
         if (!tuner_.start()) { return false; }
@@ -139,6 +175,7 @@ public:
         return true;
     }
 
+    /// @inheritdoc
     bool stop(bool silent) override
     {
         const bool stopped = tuner_.stop(silent);
@@ -147,10 +184,16 @@ public:
         return stopped && restored;
     }
 
+    /// @brief Tells whether the tuner refused a stop or a timeout.
+    /// @return True when it did.
     [[nodiscard]] bool failed() const noexcept { return failed_; }
+    /// @brief Gets what the scan received.
+    /// @return The bytes and the flagged packets.
     [[nodiscard]] application::StreamCounts received() const noexcept { return counters_.counts(); }
+    /// @inheritdoc
     void abort(bool silent) override { tuner_.abort(silent); }
 
+    /// @inheritdoc
     std::size_t receive(ts::TSPacket* packets, std::size_t maximum, const ts::AbortInterface* abort) override
     {
         const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline_ - std::chrono::steady_clock::now());
@@ -172,24 +215,35 @@ public:
         return received;
     }
 
+    /// @inheritdoc
     bool getCurrentTuning(ts::ModulationArgs& parameters, bool reset_unknown) override
     {
         return tuner_.getCurrentTuning(parameters, reset_unknown);
     }
+    /// @inheritdoc
     void setSignalTimeout(std::chrono::milliseconds timeout) override { tuner_.setSignalTimeout(timeout); }
+    /// @inheritdoc
     void setSignalTimeoutSilent(bool silent) override { tuner_.setSignalTimeoutSilent(silent); }
+    /// @inheritdoc
     bool setReceiveTimeout(std::chrono::milliseconds timeout) override { return tuner_.setReceiveTimeout(timeout); }
+    /// @inheritdoc
     std::chrono::milliseconds receiveTimeout() const override { return tuner_.receiveTimeout(); }
+    /// @inheritdoc
     void setSignalPoll(std::chrono::milliseconds interval) override { tuner_.setSignalPoll(interval); }
+    /// @inheritdoc
     void setDemuxBufferSize(std::size_t size) override { tuner_.setDemuxBufferSize(size); }
+    /// @inheritdoc
     void setSinkQueueSize(std::size_t size) override { tuner_.setSinkQueueSize(size); }
+    /// @inheritdoc
     void setReceiverFilterName(const ts::UString& name) override { tuner_.setReceiverFilterName(name); }
+    /// @inheritdoc
     std::ostream& displayStatus(std::ostream& stream, const ts::UString& margin, bool extended) override
     {
         return tuner_.displayStatus(stream, margin, extended);
     }
 
 private:
+    /// @brief Gives a signal reading to the observer.
     void sample()
     {
         if (observer_) {
@@ -214,6 +268,10 @@ private:
 
 class TsduckSession::State final {
 public:
+    /// @brief Makes the state of a session.
+    /// @param named The device.
+    /// @param wait The longest wait for a lock.
+    /// @param native The platform.
     State(std::string named, std::chrono::milliseconds wait, const TsduckPlatform& native)
         : platform(native), device(std::move(named)), lock_wait(wait), thread(platform.enter_thread(report)), duck(&report), tuner(duck)
     {

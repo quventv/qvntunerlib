@@ -8,6 +8,10 @@ namespace {
 
 using namespace qvntuner;
 
+/// @brief Adds the events of the scan that happened between two snapshots.
+/// @param before The earlier snapshot.
+/// @param after The later snapshot.
+/// @param events Receives the events.
 void scan_events(const ActivitySnapshot& before, const ActivitySnapshot& after, std::vector<EventBody>& events)
 {
     const auto& was = before.scan;
@@ -24,6 +28,10 @@ void scan_events(const ActivitySnapshot& before, const ActivitySnapshot& after, 
     if (now.running && moved) { events.emplace_back(ScanEvent{false, now.asked, now.total, now.services, ScanOutcome::none}); }
 }
 
+/// @brief Adds the events of the guide that happened between two snapshots.
+/// @param before The earlier snapshot.
+/// @param after The later snapshot.
+/// @param events Receives the events.
 void guide_events(const ActivitySnapshot& before, const ActivitySnapshot& after, std::vector<EventBody>& events)
 {
     const auto& was = before.refresh;
@@ -35,6 +43,10 @@ void guide_events(const ActivitySnapshot& before, const ActivitySnapshot& after,
     if (now.events != was.events) { events.emplace_back(GuideUpdateEvent{GuideChange::updated, now.events, GuideRefreshOutcome::none}); }
 }
 
+/// @brief Adds the events of the tuners whose use changed between two snapshots.
+/// @param before The earlier snapshot.
+/// @param after The later snapshot.
+/// @param events Receives the events.
 void tuner_events(const ActivitySnapshot& before, const ActivitySnapshot& after, std::vector<EventBody>& events)
 {
     const std::size_t shared = std::min(before.tuners.size(), after.tuners.size());
@@ -45,6 +57,10 @@ void tuner_events(const ActivitySnapshot& before, const ActivitySnapshot& after,
     }
 }
 
+/// @brief Adds the events of the devices that came, went or changed state between two snapshots.
+/// @param before The earlier snapshot.
+/// @param after The later snapshot.
+/// @param events Receives the events.
 void device_events(const ActivitySnapshot& before, const ActivitySnapshot& after, std::vector<EventBody>& events)
 {
     if (!before.devices || !after.devices) { return; }

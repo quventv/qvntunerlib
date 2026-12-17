@@ -49,7 +49,9 @@ public:
 private:
     const WallClock& clock_;
     Diagnostics& diagnostics_;
+    /// @brief Guards the last comparison.
     mutable std::mutex mutex_;
+    /// @brief The last comparison, or nothing before the first.
     std::optional<ClockReading> last_;
 };
 

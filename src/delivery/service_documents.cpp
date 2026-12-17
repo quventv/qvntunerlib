@@ -17,32 +17,38 @@ namespace {
 /// @brief Writes a stream of a service as a JSON object.
 class ComponentDocument final : public domain::ServiceComponentVisitor<std::string> {
 public:
+    /// @inheritdoc
     std::string visit(const domain::VideoComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"video","codec":"{}"}})", component.pid(), names_.name_of(component.codec()));
     }
+    /// @inheritdoc
     std::string visit(const domain::AudioComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"audio","codec":"{}","language":{},"purpose":"{}"}})", component.pid(),
             names_.name_of(component.codec()), JsonText().quoted(component.language().view()), names_.name_of(component.purpose()));
     }
+    /// @inheritdoc
     std::string visit(const domain::SubtitleComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"subtitle","language":{},"style":"{}","compositionPage":{},"ancillaryPage":{}}})",
             component.pid(), JsonText().quoted(component.language().view()), names_.name_of(component.style()), component.composition_page(),
             component.ancillary_page());
     }
+    /// @inheritdoc
     std::string visit(const domain::TeletextComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"teletext","language":{},"purpose":"{}","page":{}}})", component.pid(),
             JsonText().quoted(component.language().view()), names_.name_of(component.purpose()), component.page());
     }
+    /// @inheritdoc
     std::string visit(const domain::DataComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"data","streamType":{}}})", component.pid(), component.stream_type());
     }
 
 private:
+    /// @brief Names the kinds and the codecs.
     domain::ServiceVocabulary names_;
 };
 
@@ -52,10 +58,15 @@ using Coding = std::variant<std::monostate, domain::VideoCodec, domain::AudioCod
 /// @brief Gives the coding of a video or audio component, and nothing for the other kinds.
 class CodingOf final : public domain::ServiceComponentVisitor<Coding> {
 public:
+    /// @inheritdoc
     Coding visit(const domain::VideoComponent& component) override { return component.codec(); }
+    /// @inheritdoc
     Coding visit(const domain::AudioComponent& component) override { return component.codec(); }
+    /// @inheritdoc
     Coding visit(const domain::SubtitleComponent&) override { return std::monostate{}; }
+    /// @inheritdoc
     Coding visit(const domain::TeletextComponent&) override { return std::monostate{}; }
+    /// @inheritdoc
     Coding visit(const domain::DataComponent&) override { return std::monostate{}; }
 };
 

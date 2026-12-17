@@ -25,6 +25,7 @@ public:
     /// @param multiplex The carrier to receive.
     /// @return The shared raw view, or a named refusal.
     [[nodiscard]] virtual std::expected<MultiplexView, ChannelOpenError> open_multiplex(const domain::Multiplex& multiplex) = 0;
+
 protected:
     MultiplexStreams() = default;
 };

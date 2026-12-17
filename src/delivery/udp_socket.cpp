@@ -6,6 +6,7 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The most bytes of a datagram the socket receives.
 constexpr std::size_t largest_datagram = 2048;
 /// @brief The largest payload of one UDP datagram over IPv4, in bytes.
 constexpr std::size_t largest_udp_payload = 65507;
@@ -13,35 +14,52 @@ constexpr std::size_t largest_udp_payload = 65507;
 #if defined(_WIN32)
 /// @brief Retains the process Winsock initialization.
 struct Winsock final {
+    /// @brief Starts Winsock.
     Winsock() noexcept
     {
         WSADATA data{};
         ready = WSAStartup(MAKEWORD(2, 2), &data) == 0;
     }
+
+    /// @brief Ends Winsock, when it started.
     ~Winsock() { if (ready) { WSACleanup(); } }
+
+    /// @brief Whether Winsock started.
     bool ready = false;
 };
 
+/// @brief Closes a socket.
+/// @param handle The socket.
 void close_handle(SOCKET handle) noexcept
 {
     closesocket(handle);
 }
 
+/// @brief Gets the error of the last call that failed.
+/// @return The number.
 int last_error() noexcept
 {
     return WSAGetLastError();
 }
+
+/// @brief The type of the length of an address.
 using Length = int;
 #else
+/// @brief Closes a socket.
+/// @param handle The socket.
 void close_handle(int handle) noexcept
 {
     close(handle);
 }
 
+/// @brief Gets the error of the last call that failed.
+/// @return The number.
 int last_error() noexcept
 {
     return errno;
 }
+
+/// @brief The type of the length of an address.
 using Length = socklen_t;
 #endif
 

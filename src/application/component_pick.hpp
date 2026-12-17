@@ -41,6 +41,7 @@ inline constexpr std::size_t component_class_count = component_class_names.size(
     const auto index = static_cast<std::size_t>(kind);
     return index < component_class_names.size() ? component_class_names[index] : std::string_view("unknown");
 }
+
 /// @brief Picks components by class and, when given, language and packet identifier.
 struct ComponentPick {
     /// @brief The class to pick.
@@ -134,6 +135,8 @@ public:
     [[nodiscard]] friend bool operator==(const ComponentPicks&, const ComponentPicks&) = default;
 
 private:
+    /// @brief Holds picks already checked.
+    /// @param picks The picks.
     explicit ComponentPicks(std::vector<ComponentPick> picks) noexcept : picks_(std::move(picks)) {}
 
     std::vector<ComponentPick> picks_;

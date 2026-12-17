@@ -1,7 +1,10 @@
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,11 +20,26 @@ using qvn::domain::ServiceId;
 
 namespace {
 
+/// @brief Makes the identity of the device the cases describe.
+/// @return The identity.
 DeviceIdentity device() { return {"10AB12CD", "Quven tuner", "http://127.0.0.1:5004", 1}; }
 
+/// @brief Makes a service of the multiplex 8572.203 with a name.
+/// @param number The channel number.
+/// @param name The name.
+/// @return The numbered service.
 NumberedService numbered(std::uint32_t number, std::string name)
 {
     return NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, std::move(name)}, number};
+}
+
+/// @brief Makes a service with details.
+/// @param number The channel number.
+/// @param details The details.
+/// @return The numbered service.
+NumberedService described(std::uint32_t number, qvn::domain::ServiceDetails details)
+{
+    return NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1", std::nullopt, std::move(details)}, number};
 }
 
 } // namespace
@@ -106,15 +124,6 @@ TEST_CASE("No service is an empty list, never a missing document", "[delivery][h
     CHECK(HdHomeRunDocuments().lineup(device(), {}) == "[]");
 }
 
-namespace {
-
-NumberedService described(std::uint32_t number, qvn::domain::ServiceDetails details)
-{
-    return NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1", std::nullopt, std::move(details)}, number};
-}
-
-} // namespace
-
 TEST_CASE("A high definition scrambled service says so, with the codecs of its first video and audio streams", "[delivery][hdhomerun][details]")
 {
     using namespace qvn::domain;
@@ -161,7 +170,13 @@ TEST_CASE("A service known to be standard definition and free says nothing more 
 TEST_CASE("Every codec the library names has an HDHomeRun name, and an unrecognised one is left out", "[delivery][hdhomerun][details]")
 {
     using namespace qvn::domain;
-    struct Video { VideoCodec codec; const char* named; };
+    /// @brief A video codec and the name the document gives it.
+    struct Video {
+        /// @brief The codec.
+        VideoCodec codec;
+        /// @brief The name in the document, or null when the codec is left out.
+        const char* named;
+    };
     for (const auto& row : {Video{VideoCodec::mpeg2, "MPEG2"}, Video{VideoCodec::h264, "H264"}, Video{VideoCodec::hevc, "HEVC"}, Video{VideoCodec::vvc, "VVC"},
              Video{VideoCodec::unrecognised, nullptr}}) {
         ServiceDetails details;
@@ -170,7 +185,13 @@ TEST_CASE("Every codec the library names has an HDHomeRun name, and an unrecogni
         const auto entry = nlohmann::json::parse(text).at(0);
         if (row.named) { CHECK(entry.at("VideoCodec") == row.named); } else { CHECK_FALSE(entry.contains("VideoCodec")); }
     }
-    struct Audio { AudioCodec codec; const char* named; };
+    /// @brief An audio codec and the name the document gives it.
+    struct Audio {
+        /// @brief The codec.
+        AudioCodec codec;
+        /// @brief The name in the document, or null when the codec is left out.
+        const char* named;
+    };
     for (const auto& row : {Audio{AudioCodec::mpeg, "MPEG"}, Audio{AudioCodec::aac, "AAC"}, Audio{AudioCodec::ac3, "AC3"}, Audio{AudioCodec::eac3, "EAC3"},
              Audio{AudioCodec::ac4, "AC4"}, Audio{AudioCodec::dts, "DTS"}, Audio{AudioCodec::unrecognised, nullptr}}) {
         ServiceDetails details;

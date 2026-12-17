@@ -14,7 +14,11 @@ using namespace qvntuner;
 
 namespace {
 
-// Enumerator codes in order, and the code past the last.
+/// @brief Checks the codes of the enumerators in order, and the code past the last.
+/// @tparam Enumeration The enumeration.
+/// @tparam Count The number of enumerators.
+/// @param expected The codes.
+/// @param past The code of the value past the last enumerator.
 template <class Enumeration, std::size_t Count>
 void require_codes(const std::array<std::string_view, Count>& expected, std::string_view past)
 {

@@ -11,7 +11,6 @@
 #include "application/guide_store.hpp"
 #include "application/lineup_source.hpp"
 
-
 namespace qvn::application {
 
 /// @brief Builds a lineup guide from stored events.
@@ -36,11 +35,17 @@ public:
 private:
     /// @brief The last document with its revision and line-up.
     struct Built {
+        /// @brief The revision of the events it was built from.
         std::uint64_t revision;
+        /// @brief The line-up it was built from.
         std::vector<NumberedService> lineup;
+        /// @brief The document.
         std::string document;
     };
 
+    /// @brief Writes the document of a line-up from the events held now.
+    /// @param lineup The line-up.
+    /// @return The document; with no programmes when the events cannot be written.
     [[nodiscard]] std::string build(const std::vector<NumberedService>& lineup) const;
 
     DiagnosticsSlot slot_;

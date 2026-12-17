@@ -6,6 +6,9 @@ namespace {
 
 using qvntuner::Error;
 
+/// @brief Gives the status of an error: its value plus one, which leaves zero for success.
+/// @param error The error.
+/// @return The status.
 constexpr qvn_status after(Error error) noexcept
 {
     return static_cast<qvn_status>(error) + 1;

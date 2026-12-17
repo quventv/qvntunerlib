@@ -46,8 +46,12 @@ public:
     }
 
 private:
+    /// @brief Writes the line of a fault to the sink, when there is one; a failure to write is ignored.
+    /// @param site What the operation was doing.
+    /// @param kind The type of the exception, or a phrase for a value that is no exception.
     void note(std::string_view site, std::string_view kind) const noexcept;
 
+    /// @brief Receives the line of a fault, or null.
     qvntuner::LogSink* sink_;
 };
 

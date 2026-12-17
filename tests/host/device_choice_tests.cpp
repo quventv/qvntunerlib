@@ -1,5 +1,6 @@
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,22 +23,29 @@ namespace {
 /// @brief Lists what it was given, or the failure it was given.
 class FakeInventory final : public application::DeviceInventory {
 public:
+    /// @brief Takes the answer.
+    /// @param answer The devices or the failure.
     explicit FakeInventory(std::expected<std::vector<TunerDevice>, application::TunerError> answer) : answer_(std::move(answer)) {}
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<TunerDevice>, application::TunerError> list() const override { return answer_; }
 
 private:
+    /// @brief The answer.
     std::expected<std::vector<TunerDevice>, application::TunerError> answer_;
 };
 
 /// @brief A plan of one terrestrial carrier.
 class TerrestrialPlan final : public application::CarrierPlan {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::vector<application::CarrierAlternatives> groups() const override
     {
         return {application::CarrierAlternatives(std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(474'000'000).value(), 8'000'000u, std::nullopt))};
     }
 };
 
+/// @brief Makes options over a terrestrial plan.
+/// @return The options.
 HostOptions options_over_terrestrial_plan()
 {
     HostOptions options;
@@ -45,6 +53,10 @@ HostOptions options_over_terrestrial_plan()
     return options;
 }
 
+/// @brief Makes a device.
+/// @param name The name.
+/// @param systems The delivery systems it receives.
+/// @return The device.
 TunerDevice device(std::string name, std::vector<std::string> systems)
 {
     return TunerDevice{std::move(name), {}, std::move(systems)};
@@ -52,9 +64,15 @@ TunerDevice device(std::string name, std::vector<std::string> systems)
 
 /// @brief Makes a maker of the inventory and counts how many times it is asked.
 struct Maker {
+    /// @brief Takes the devices the inventory lists.
+    /// @param devices The devices.
     explicit Maker(std::vector<TunerDevice> devices) : answer(std::move(devices)) {}
+    /// @brief Takes the failure the inventory gives.
+    /// @param failure The failure.
     explicit Maker(application::TunerError failure) : answer(std::unexpected(failure)) {}
 
+    /// @brief Gets a maker of the inventory.
+    /// @return The maker; each call it answers counts in `asked`.
     [[nodiscard]] DeviceChoice::InventoryMaker maker()
     {
         return [this]() -> std::unique_ptr<application::DeviceInventory> {
@@ -63,7 +81,9 @@ struct Maker {
         };
     }
 
+    /// @brief What the inventory answers.
     std::expected<std::vector<TunerDevice>, application::TunerError> answer;
+    /// @brief How many times the maker was asked.
     int asked = 0;
 };
 
@@ -231,6 +251,7 @@ TEST_CASE("A recording named by --emulate leaves the inventory unread", "[host][
     CHECK(chosen->source == "recording.ts");
     CHECK(inventory.asked == 0);
 }
+
 TEST_CASE("A backend other than TSDuck takes its source as given and the inventory is not read", "[host][device]")
 {
     Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"})});

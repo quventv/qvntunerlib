@@ -1,14 +1,19 @@
+/// @file
+/// One case for each exported function of the C interface that the other cases leave out, over a session with a fake backend.
+/// Every wait is a guard of ten seconds on a condition, and every case makes its own state, so the order of the cases is free.
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -16,14 +21,10 @@
 
 #include "../application/synthetic_service.hpp"
 #include "../application/teletext_service_stream.hpp"
-#include "../support/eventually.hpp"
 #include "../support/device_passport_fixtures.hpp"
+#include "../support/eventually.hpp"
 #include "domain/service_component.hpp"
 #include "fixtures.hpp"
-
-/// @file
-/// One case for each exported function of the C interface that the other cases leave out, over a session with a fake backend.
-/// Every wait is a guard of ten seconds on a condition, and every case makes its own state, so the order of the cases is free.
 
 using namespace std::chrono_literals;
 using qvn::cabi::testing::handle_of;
@@ -33,15 +34,22 @@ using qvn::cabi::testing::three_channels;
 
 namespace {
 
+/// @brief How long a wait lasts at most.
 constexpr auto guard = 10s;
+/// @brief The address of the page 110 of the magazine 1.
 constexpr std::uint32_t page_110 = QVN_TELETEXT_ADDRESS(1, 0x10);
 
+/// @brief Makes the state of a fake backend.
+/// @return The state.
 std::shared_ptr<qvn::testing::FakeBackendState> new_state()
 {
     return std::make_shared<qvn::testing::FakeBackendState>();
 }
 
 /// @brief Waits for a condition, for at most the guard.
+/// @tparam Condition The callable that tells whether the condition holds.
+/// @param condition The condition.
+/// @return `true` if the condition held in time; otherwise `false`.
 template <typename Condition>
 bool until(Condition condition)
 {
@@ -54,6 +62,7 @@ public:
     /// @brief The failure to answer; none answers a passport.
     std::atomic<int> failure{-1};
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<qvn::application::DevicePassport, qvn::application::TunerError> probe(const qvn::application::TunerDevice&, std::size_t) const override
     {
         if (const int code = failure.load(); code >= 0) { return std::unexpected(static_cast<qvn::application::TunerError>(code)); }
@@ -64,18 +73,26 @@ public:
 /// @brief Gives a probe that stays in the hands of the case while the session holds it.
 class SharedPassport final : public qvn::application::DeviceCapabilityProbe {
 public:
+    /// @brief Makes a probe over the one the case holds.
+    /// @param inner The probe the case holds.
     explicit SharedPassport(std::shared_ptr<ScriptedPassport> inner) : inner_(std::move(inner)) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<qvn::application::DevicePassport, qvn::application::TunerError> probe(const qvn::application::TunerDevice& device, std::size_t ordinal) const override
     {
         return inner_->probe(device, ordinal);
     }
 
 private:
+    /// @brief The probe the case holds.
     std::shared_ptr<ScriptedPassport> inner_;
 };
 
 /// @brief Makes a channel that lists a teletext stream on a packet identifier.
+/// @param number The channel number.
+/// @param service The service identifier.
+/// @param pid The packet identifier of the teletext.
+/// @return The channel.
 qvn::application::Channel teletext_channel(std::uint32_t number, std::uint16_t service, std::uint16_t pid)
 {
     qvn::application::ScannedService scanned{1, 1, qvn::domain::ServiceId(service), std::nullopt, "Televideo"};
@@ -86,6 +103,9 @@ qvn::application::Channel teletext_channel(std::uint32_t number, std::uint16_t s
 }
 
 /// @brief Makes a channel whose line-up entry describes a picture and a sound and no teletext, as a scan that read its programme map would.
+/// @param number The channel number.
+/// @param service The service identifier.
+/// @return The channel.
 qvn::application::Channel channel_without_teletext(std::uint32_t number, std::uint16_t service)
 {
     using namespace qvn::domain;
@@ -98,6 +118,9 @@ qvn::application::Channel channel_without_teletext(std::uint32_t number, std::ui
 }
 
 /// @brief Makes a channel whose line-up entry describes six components, as a scan that read its programme map would.
+/// @param number The channel number.
+/// @param service The service identifier.
+/// @return The channel.
 qvn::application::Channel described_channel(std::uint32_t number, std::uint16_t service)
 {
     using namespace qvn::domain;
@@ -114,6 +137,10 @@ qvn::application::Channel described_channel(std::uint32_t number, std::uint16_t 
 }
 
 /// @brief Opens a session over the channels, with the probe the case holds when it gives one.
+/// @param state What the fake backend shares with the case.
+/// @param channels The channels the persistence restores.
+/// @param passport The probe the case holds, or null.
+/// @return The handle.
 qvn::cabi::testing::SessionHandle open_with(const std::shared_ptr<qvn::testing::FakeBackendState>& state, std::vector<qvn::application::Channel> channels,
     std::shared_ptr<ScriptedPassport> passport = nullptr)
 {
@@ -126,22 +153,36 @@ qvn::cabi::testing::SessionHandle open_with(const std::shared_ptr<qvn::testing::
 struct Heard {
     /// @brief What a case reads of an event after the call that carried it.
     struct Event {
+        /// @brief The size the library gave the record.
         std::uint32_t struct_size;
+        /// @brief The kind of the event.
         std::uint32_t kind;
+        /// @brief The address of the page.
         std::uint32_t address;
+        /// @brief The sub-code of the page.
         std::uint32_t subcode;
+        /// @brief The reason the subscription ended.
         std::uint32_t end_reason;
+        /// @brief The sequence of the event in its subscription.
         std::uint64_t event_sequence;
+        /// @brief The start of the cue, in ticks.
         std::uint64_t start_ticks;
+        /// @brief The duration of the cue, in ticks.
         std::uint64_t duration_ticks;
+        /// @brief The lines of the cue.
         std::vector<std::string> lines;
     };
 
+    /// @brief Guards the events.
     std::mutex mutex;
+    /// @brief Signals a new event.
     std::condition_variable changed;
+    /// @brief The events heard, in order.
     std::vector<Event> events;
 
     /// @brief The function the library calls.
+    /// @param user The `Heard` of the case.
+    /// @param event The record, valid during the call only.
     static void keep(void* user, const qvn_teletext_event* event)
     {
         auto& heard = *static_cast<Heard*>(user);
@@ -155,6 +196,9 @@ struct Heard {
     }
 
     /// @brief Waits for an event the predicate accepts.
+    /// @tparam Accepts The callable that tells whether an event is the one.
+    /// @param accepts The predicate.
+    /// @return `true` if such an event came in time; otherwise `false`.
     template <typename Accepts>
     bool wait_for(Accepts accepts)
     {
@@ -165,6 +209,8 @@ struct Heard {
         });
     }
 
+    /// @brief Counts the events heard.
+    /// @return The count.
     std::size_t count()
     {
         const std::scoped_lock lock(mutex);
@@ -172,9 +218,16 @@ struct Heard {
     }
 };
 
+/// @brief Owns a subscription and destroys it.
 using SubscriptionHandle = std::unique_ptr<qvn_teletext_subscription, decltype(&qvn_teletext_subscription_destroy)>;
 
 /// @brief Subscribes and stops the case when it fails.
+/// @param session The session.
+/// @param channel The channel.
+/// @param feed What the subscription hears: pages or cues.
+/// @param cue_address The page whose cues are heard.
+/// @param heard Receives the events.
+/// @return The subscription.
 SubscriptionHandle subscribe(qvn_session* session, std::uint32_t channel, std::uint32_t feed, std::uint32_t cue_address, Heard& heard)
 {
     qvn_teletext_subscription* subscription = nullptr;
@@ -184,6 +237,11 @@ SubscriptionHandle subscribe(qvn_session* session, std::uint32_t channel, std::u
 }
 
 /// @brief Writes the header of one more page, which completes and clears the page before it.
+/// @param pid The packet identifier of the teletext.
+/// @param magazine The magazine.
+/// @param page The page number.
+/// @param counter The continuity counter of the first packet.
+/// @return The transport packets.
 std::vector<std::uint8_t> next_header(std::uint16_t pid, unsigned magazine, std::uint8_t page, std::uint8_t counter)
 {
     const qvn::testing::TeletextStreamBuilder stream;
@@ -196,6 +254,8 @@ std::vector<std::uint8_t> next_header(std::uint16_t pid, unsigned magazine, std:
 }
 
 /// @brief Hands the transport packets a teletext channel sends to the stream the session has open.
+/// @param state What the fake backend shares with the case.
+/// @param packets The packets.
 void send(const std::shared_ptr<qvn::testing::FakeBackendState>& state, const std::vector<std::uint8_t>& packets)
 {
     REQUIRE(until([&] { return state->publishing.load() != nullptr; }));

@@ -11,9 +11,15 @@ using namespace qvn::application;
 
 namespace {
 
+/// @brief The pieces a random selection is made of.
 constexpr std::array<std::string_view, 22> tokens{"video", "audio", "subtitle", "teletext", "data", ":ita", ":eng", ":it", ":ITA", ":ital", "@0x0101", "@257", "@0x1fff",
     "@0x000f", "@0x10", "@", "@-1", ",", ",,", " ", "Video", "0x"};
 
+/// @brief Makes a listed component.
+/// @param kind The class.
+/// @param pid The packet identifier.
+/// @param language The language code, or empty.
+/// @return The component.
 ListedComponent listed(ComponentClass kind, std::uint16_t pid, std::string language = {})
 {
     ListedComponent component;

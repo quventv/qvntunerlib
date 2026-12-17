@@ -1,10 +1,14 @@
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/logger.h>
 
 #include "fake_backend.hpp"
 #include "host/file_guide_persistence.hpp"
@@ -18,12 +22,17 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes an event that starts in an hour.
+/// @param id The identifier.
+/// @return The event.
 application::GuideEvent coming(std::uint16_t id)
 {
     const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     return application::GuideEvent{1, 1, domain::ServiceId(1), id, now + 1h, 1h, "t", ""};
 }
 
+/// @brief Reads the clock in whole seconds.
+/// @return The instant.
 std::chrono::sys_seconds now_seconds()
 {
     return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
@@ -31,6 +40,10 @@ std::chrono::sys_seconds now_seconds()
 
 /// @brief A session over a fake backend and the keeper of its guide, made in the order the host makes them.
 struct Kept {
+    /// @brief Makes the session and its keeper.
+    /// @param data The data folder, or an empty path for none.
+    /// @param interval How often the keeper saves.
+    /// @param clock The clock of the session, or null for the system one.
     explicit Kept(const std::filesystem::path& data = {}, std::chrono::milliseconds interval = 1h, std::shared_ptr<const application::SteadyClock> clock = nullptr)
         : state(std::make_shared<testing::FakeBackendState>()),
           session(testing::session_from(dependencies(state, std::move(clock)))),
@@ -38,6 +51,10 @@ struct Kept {
     {
     }
 
+    /// @brief Makes the dependencies of the session.
+    /// @param state The state of the fake backend.
+    /// @param clock The clock, or null to keep the default.
+    /// @return The dependencies.
     static session::SessionDependencies dependencies(const std::shared_ptr<testing::FakeBackendState>& state, std::shared_ptr<const application::SteadyClock> clock)
     {
         auto made = testing::dependencies_for(state);
@@ -53,9 +70,13 @@ struct Kept {
         return held->roles->events;
     }
 
+    /// @brief The state of the fake backend.
     std::shared_ptr<testing::FakeBackendState> state;
+    /// @brief The logger of the keeper.
     std::shared_ptr<spdlog::logger> log = std::make_shared<spdlog::logger>("guide-keeper");
+    /// @brief The session.
     qvntuner::Session session;
+    /// @brief The keeper.
     host::GuideKeeper keeper;
 };
 

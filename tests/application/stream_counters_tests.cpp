@@ -21,14 +21,23 @@ using namespace qvn::application;
 
 namespace {
 
+/// @brief The shape of a transport packet.
 struct Shape {
+    /// @brief The packet identifier.
     std::uint16_t pid = 0x100;
+    /// @brief The continuity counter.
     std::uint8_t counter = 0;
+    /// @brief Whether the packet has a payload.
     bool payload = true;
+    /// @brief Whether the transport error indicator is set.
     bool error_flag = false;
+    /// @brief Whether the adaptation field announces a discontinuity.
     bool discontinuity = false;
 };
 
+/// @brief Makes a packet of a shape.
+/// @param shape The shape.
+/// @return The packet.
 std::vector<std::uint8_t> packet(const Shape& shape)
 {
     std::vector<std::uint8_t> bytes(188, 0xFF);
@@ -44,6 +53,9 @@ std::vector<std::uint8_t> packet(const Shape& shape)
     return bytes;
 }
 
+/// @brief Makes a stream of packets.
+/// @param shapes The shapes of the packets, in order.
+/// @return The stream.
 std::vector<std::uint8_t> stream_of(const std::vector<Shape>& shapes)
 {
     std::vector<std::uint8_t> stream;
@@ -54,6 +66,10 @@ std::vector<std::uint8_t> stream_of(const std::vector<Shape>& shapes)
     return stream;
 }
 
+/// @brief Makes the shapes of packets that carry the counters given.
+/// @param values The counters, in order.
+/// @param pid The packet identifier.
+/// @return The shapes.
 std::vector<Shape> counters(std::initializer_list<int> values, std::uint16_t pid = 0x100)
 {
     std::vector<Shape> shapes;
@@ -61,6 +77,9 @@ std::vector<Shape> counters(std::initializer_list<int> values, std::uint16_t pid
     return shapes;
 }
 
+/// @brief Counts a stream in one piece.
+/// @param stream The stream.
+/// @return The counts.
 StreamCounts count(const std::vector<std::uint8_t>& stream)
 {
     StreamCounters counters;

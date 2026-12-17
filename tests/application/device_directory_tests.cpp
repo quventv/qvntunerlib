@@ -26,14 +26,18 @@ using qvn::domain::Frequency;
 
 namespace {
 
+/// @brief Makes the key of a terrestrial multiplex.
+/// @param hertz The frequency.
+/// @return The key.
 MultiplexKey mux(std::uint64_t hertz)
 {
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, std::nullopt));
 }
 
-// Lists what a case sets, with each tuner's device name.
+/// @brief Lists what a case sets, with each tuner's device name.
 class ScriptedInventory final : public DeviceInventory {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         std::function<void()> hook;
@@ -48,6 +52,7 @@ public:
         return answer;
     }
 
+    /// @inheritdoc
     [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const TunerDevice> listed) const override
     {
         const std::scoped_lock lock(mutex_);
@@ -58,32 +63,55 @@ public:
         return std::nullopt;
     }
 
+    /// @brief Sets the devices the machine lists.
+    /// @param names The names of the devices.
     void list_devices(std::vector<std::string> names)
     {
         const std::scoped_lock lock(mutex_);
         devices_.clear();
         for (auto& name : names) { devices_.push_back(TunerDevice{std::move(name), {}, {}}); }
     }
+    /// @brief Sets which device each tuner is on.
+    /// @param owners The name of the device of each tuner.
     void owned_by(std::vector<std::string> owners) { const std::scoped_lock lock(mutex_); owners_ = std::move(owners); }
+    /// @brief Makes the listing fail, or work again.
+    /// @param failure The failure, or none.
     void fail_with(std::optional<TunerError> failure) { const std::scoped_lock lock(mutex_); failure_ = failure; }
+    /// @brief Makes the inventory say nothing of which device a tuner is on.
     void say_nothing() { const std::scoped_lock lock(mutex_); says_ = false; }
-    // Runs after the answer is read, outside the lock.
+    /// @brief Sets a function that runs after the answer is read, outside the lock.
+    /// @param hook The function.
     void during_read(std::function<void()> hook) { const std::scoped_lock lock(mutex_); during_read_ = std::move(hook); }
+    /// @brief Counts the listings made.
+    /// @return The count.
     [[nodiscard]] std::size_t listings() const { const std::scoped_lock lock(mutex_); return listings_; }
 
 private:
+    /// @brief Guards what a case sets.
     mutable std::mutex mutex_;
+    /// @brief The devices the machine lists.
     std::vector<TunerDevice> devices_;
+    /// @brief The device of each tuner.
     std::vector<std::string> owners_;
+    /// @brief The failure of the listing, or none.
     std::optional<TunerError> failure_;
+    /// @brief Whether the inventory says which device a tuner is on.
     bool says_ = true;
+    /// @brief The listings made.
     mutable std::size_t listings_ = 0;
+    /// @brief Runs after the answer is read.
     std::function<void()> during_read_;
 };
 
+/// @brief What a case needs to read the devices: the inventory, the sharing, the readings and the directory.
 struct Rig {
+    /// @brief Makes the rig.
+    /// @param tuners The number of tuners.
     explicit Rig(std::size_t tuners = 2) : sharing(tuners, 100ms), signal(tuners), directory(inventory, sharing, signal, clock) {}
 
+    /// @brief Reads the status of a device.
+    /// @param ordinal The position of the device.
+    /// @return The status.
     DeviceStatus status_of(std::size_t ordinal)
     {
         const auto listed = directory.list();
@@ -91,16 +119,25 @@ struct Rig {
         return (*listed)[ordinal].status;
     }
 
+    /// @brief The inventory of the case.
     ScriptedInventory inventory;
+    /// @brief The clock of the case.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief Who holds which tuner.
     MultiplexSharing sharing;
+    /// @brief The readings of the tuners.
     SignalBoard signal;
+    /// @brief The directory under test.
     DeviceDirectory directory;
 };
 
+/// @brief Answers the activity of the receptions a case sets.
 class FixedActivity final : public ReceptionActivitySource {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::vector<ReceptionActivity> activity() const override { return values; }
+
+    /// @brief The activity of each tuner.
     std::vector<ReceptionActivity> values;
 };
 

@@ -9,6 +9,9 @@ using namespace qvn::domain;
 
 namespace {
 
+/// @brief Makes a country code from a text that is one.
+/// @param text The text.
+/// @return The code.
 CountryCode country(std::string_view text)
 {
     return CountryCode::from(text).value();

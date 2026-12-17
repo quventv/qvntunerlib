@@ -19,15 +19,20 @@ using DirectiveReader = std::expected<void, QuirkFault> (*)(DeviceQuirk& quirk, 
 
 /// @brief Names a directive of a quirk line and the reader of its arguments.
 struct Directive {
+    /// @brief The word that names the directive.
     std::string_view name;
+    /// @brief The reader of its arguments.
     DirectiveReader read;
 };
 
-/// The hexadecimal digits of a vendor or a product identifier.
+/// @brief The hexadecimal digits of a vendor or a product identifier.
 constexpr std::size_t identifier_digits = 4;
-/// The length of `vendor:product`.
+/// @brief The length of `vendor:product`.
 constexpr std::size_t identifier_pair_length = 2 * identifier_digits + 1;
 
+/// @brief Reads the `vendor:product` word of a line.
+/// @param word The word.
+/// @return The vendor and the product, or nothing for a word outside the form.
 std::optional<std::pair<std::uint16_t, std::uint16_t>> identifiers_of(std::string_view word)
 {
     if (word.size() != identifier_pair_length || word[identifier_digits] != ':') { return std::nullopt; }
@@ -38,6 +43,9 @@ std::optional<std::pair<std::uint16_t, std::uint16_t>> identifiers_of(std::strin
 }
 
 /// @brief Reads `without`: the delivery systems the device cannot tune.
+/// @param quirk The quirk that receives the systems.
+/// @param arguments The names of the systems.
+/// @return Nothing, or what is wrong with the arguments.
 std::expected<void, QuirkFault> read_without(DeviceQuirk& quirk, std::span<const std::string_view> arguments)
 {
     if (arguments.empty()) { return std::unexpected(QuirkFault::no_systems); }

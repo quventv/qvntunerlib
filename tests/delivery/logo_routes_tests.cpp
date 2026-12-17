@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,14 +16,14 @@
 
 #include "../support/logo_images.hpp"
 #include "../support/precondition_trap.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/logo_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
-#include "loopback_http_peer.hpp"
 #include "delivery/service_routes.hpp"
-#include "../support/recording_diagnostics.hpp"
-#include "resettable_logos.hpp"
+#include "loopback_http_peer.hpp"
 #include "native_api_doubles.hpp"
+#include "resettable_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn;
@@ -33,12 +34,24 @@ using domain::ServiceId;
 
 namespace {
 
+/// @brief The token the frontend is configured with.
 constexpr const char* secret = "0123456789abcdef0123";
 
+/// @brief Makes a PNG image of a size.
+/// @param size The size in bytes.
+/// @return The image.
 std::string png(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::png, size, 'x'); }
+/// @brief Makes a JPEG image of a size.
+/// @param size The size in bytes.
+/// @return The image.
 std::string jpeg(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::jpeg, size, 'y'); }
 
+/// @brief Serves the logo routes over a frontend on a free port.
 struct Served {
+    /// @brief Starts the frontend.
+    /// @param token The token the frontend is configured with, or empty.
+    /// @param read_bound How long the frontend waits for the rest of a request.
+    /// @param written Takes the lines the routes write.
     explicit Served(std::string token = secret, std::chrono::milliseconds read_bound = 2000ms,
         std::shared_ptr<application::Diagnostics> written = std::make_shared<application::SilentDiagnostics>())
         : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, written,
@@ -60,6 +73,8 @@ struct Served {
             NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Rai 2"}, 2}};
     }
 
+    /// @brief Makes a client of the frontend.
+    /// @return The client.
     [[nodiscard]] httplib::Client client() const
     {
         httplib::Client connection("127.0.0.1", port);
@@ -67,19 +82,32 @@ struct Served {
         connection.set_write_timeout(5, 0);
         return connection;
     }
+
+    /// @brief Makes the headers of an authorized request.
+    /// @return The headers.
     [[nodiscard]] static httplib::Headers authorized() { return {{"Authorization", std::string("Bearer ") + secret}}; }
 
+    /// @brief The guide the frontend reads.
     testing::SettableGuide guide;
+    /// @brief The logo archive under test.
     testing::ResettableLogos logos;
+    /// @brief The line-up the frontend reads.
     testing::SettableLineup lineup;
+    /// @brief The scans the frontend controls.
     testing::ScriptedScans scans;
+    /// @brief The signal the frontend reads.
     application::SignalBoard signal;
+    /// @brief The devices the frontend lists.
     testing::SettableDevices devices;
+    /// @brief The recording leases, disabled.
     application::DisabledRecordingLeases recordings;
+    /// @brief The frontend under test.
     delivery::NativeApiFrontend api;
+    /// @brief The port the frontend listens on.
     std::uint16_t port = 0;
 };
 
+/// @brief The address of the logo of the first channel.
 constexpr const char* logo_path = "/api/v1/channels/1/logo";
 
 /// @brief Gets the server of the file, made once for the cases of a process and as new for each.
@@ -89,6 +117,78 @@ Served& fresh()
     static Served shared;
     shared.reset();
     return shared;
+}
+
+/// @brief Sends one raw request on its own connection and reads the answer.
+/// @param port The port of the frontend.
+/// @param head The request line and the headers, without the blank line that ends them.
+/// @param body The bytes that follow the headers.
+/// @return Everything the server wrote before it closed or fell silent.
+std::string raw_exchange(std::uint16_t port, const std::string& head, const std::string& body)
+{
+    qvn::testing::LoopbackHttpPeer peer(port);
+    REQUIRE(peer.connected());
+    REQUIRE(peer.send(head + "\r\nHost: localhost\r\nConnection: close\r\n\r\n" + body));
+    return peer.read(std::chrono::seconds(2));
+}
+
+/// @brief Writes a logo to the first channel after proving the server held none, which a reset that leaves a logo behind would fail.
+/// @param served The server of the case.
+void write_to_a_clean_archive(Served& served)
+{
+    auto client = served.client();
+    const auto identity = domain::ServiceIdentity{8572, 203, ServiceId(1551)};
+    REQUIRE_FALSE(served.logos.info(identity).has_value());
+    CHECK(client.Get(logo_path)->status == 404);
+    REQUIRE(client.Put(logo_path, Served::authorized(), png(60), "image/png")->status == 200);
+    CHECK(served.logos.info(identity)->size == 60);
+}
+
+/// @brief Reads the shared cases of the logo routes.
+/// @return The document of `tests/contract/logoCases.json`.
+nlohmann::json logo_cases()
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/logoCases.json");
+    return nlohmann::json::parse(file);
+}
+
+/// @brief Turns the hexadecimal text of a case into bytes; a question mark stands for any byte and becomes zero.
+/// @param hex Pairs of hexadecimal digits.
+/// @return The bytes as text.
+std::string bytes_of(const std::string& hex)
+{
+    std::string bytes;
+    for (std::size_t at = 0; at + 1 < hex.size(); at += 2) {
+        const auto pair = hex.substr(at, 2);
+        bytes.push_back(pair == "??" ? '\0' : static_cast<char>(std::stoi(pair, nullptr, 16)));
+    }
+    return bytes;
+}
+
+/// @brief Puts the version a server gave in the place of the example version of a case.
+/// @param text The text of a case, which holds `"version":"` and thirty-two digits.
+/// @param version The version the server gave.
+/// @return The text with the version replaced.
+std::string with_version(std::string text, const std::string& version)
+{
+    const std::string marker = "\"version\":\"";
+    const auto at = text.find(marker);
+    REQUIRE(at != std::string::npos);
+    text.replace(at + marker.size(), version.size(), version);
+    return text;
+}
+
+/// @brief Fills the archive with the logos of other services, so that it holds as many as it may.
+/// @param served The server of the case.
+/// @param count How many logos.
+void fill_archive(Served& served, std::size_t count)
+{
+    const auto image = png();
+    const auto bytes = std::as_bytes(std::span(image));
+    for (std::size_t at = 0; at < count; ++at) {
+        const domain::ServiceIdentity other{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), ServiceId(1)};
+        REQUIRE(served.logos.set(other, bytes).has_value());
+    }
 }
 
 } // namespace
@@ -273,10 +373,6 @@ TEST_CASE("An image the archive cannot keep is refused with its own status and c
     CHECK(after->get_header_value("ETag") == "\"" + kept.at("version").get<std::string>() + "\"");
 }
 
-namespace {
-std::string raw_exchange(std::uint16_t port, const std::string& head, const std::string& body);
-} // namespace
-
 TEST_CASE("An image of the largest size is kept, past the ordinary body limit, and one byte more is refused", "[delivery][logo]")
 {
     auto& served = fresh();
@@ -401,23 +497,6 @@ TEST_CASE("The routes are the ones the contract names and the upload check reads
     CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
 }
 
-namespace {
-
-/// @brief Sends one raw request on its own connection and reads the answer.
-/// @param port The port of the frontend.
-/// @param head The request line and the headers, without the blank line that ends them.
-/// @param body The bytes that follow the headers.
-/// @return Everything the server wrote before it closed or fell silent.
-std::string raw_exchange(std::uint16_t port, const std::string& head, const std::string& body)
-{
-    qvn::testing::LoopbackHttpPeer peer(port);
-    REQUIRE(peer.connected());
-    REQUIRE(peer.send(head + "\r\nHost: localhost\r\nConnection: close\r\n\r\n" + body));
-    return peer.read(std::chrono::seconds(2));
-}
-
-} // namespace
-
 TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
 {
     // Its own server, so no other case shares its workers.
@@ -446,18 +525,6 @@ TEST_CASE("A coding and a length together are refused by the library with 400, b
     // The library refuses it first; ours would say 411.
     CHECK(answer.find("HTTP/1.1 400") != std::string::npos);
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
-}
-
-/// @brief Writes a logo to the first channel after proving the server held none, which a reset that leaves a logo behind would fail.
-/// @param served The server of the case.
-void write_to_a_clean_archive(Served& served)
-{
-    auto client = served.client();
-    const auto identity = domain::ServiceIdentity{8572, 203, ServiceId(1551)};
-    REQUIRE_FALSE(served.logos.info(identity).has_value());
-    CHECK(client.Get(logo_path)->status == 404);
-    REQUIRE(client.Put(logo_path, Served::authorized(), png(60), "image/png")->status == 200);
-    CHECK(served.logos.info(identity)->size == 60);
 }
 
 TEST_CASE("A fixture that is reset after a write finds no logo left for the next write", "[delivery][logo][fixture]")
@@ -514,57 +581,6 @@ TEST_CASE("A declared length over the limit is refused from the headers, with th
     CHECK(garbled.find("HTTP/1.1 2") == std::string::npos);
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
 }
-
-namespace {
-
-/// @brief Reads the shared cases of the logo routes.
-/// @return The document of `tests/contract/logoCases.json`.
-nlohmann::json logo_cases()
-{
-    std::ifstream file(QVN_CONTRACT_DIR "/logoCases.json");
-    return nlohmann::json::parse(file);
-}
-
-/// @brief Turns the hexadecimal text of a case into bytes; a question mark stands for any byte and becomes zero.
-/// @param hex Pairs of hexadecimal digits.
-/// @return The bytes as text.
-std::string bytes_of(const std::string& hex)
-{
-    std::string bytes;
-    for (std::size_t at = 0; at + 1 < hex.size(); at += 2) {
-        const auto pair = hex.substr(at, 2);
-        bytes.push_back(pair == "??" ? '\0' : static_cast<char>(std::stoi(pair, nullptr, 16)));
-    }
-    return bytes;
-}
-
-/// @brief Puts the version a server gave in the place of the example version of a case.
-/// @param text The text of a case, which holds `"version":"` and thirty-two digits.
-/// @param version The version the server gave.
-/// @return The text with the version replaced.
-std::string with_version(std::string text, const std::string& version)
-{
-    const std::string marker = "\"version\":\"";
-    const auto at = text.find(marker);
-    REQUIRE(at != std::string::npos);
-    text.replace(at + marker.size(), version.size(), version);
-    return text;
-}
-
-/// @brief Fills the archive with the logos of other services, so that it holds as many as it may.
-/// @param served The server of the case.
-/// @param count How many logos.
-void fill_archive(Served& served, std::size_t count)
-{
-    const auto image = png();
-    const auto bytes = std::as_bytes(std::span(image));
-    for (std::size_t at = 0; at < count; ++at) {
-        const domain::ServiceIdentity other{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), ServiceId(1)};
-        REQUIRE(served.logos.set(other, bytes).has_value());
-    }
-}
-
-} // namespace
 
 TEST_CASE("The limits and the formats of the shared logo cases are those of the library and of its routes", "[delivery][logo][contract]")
 {

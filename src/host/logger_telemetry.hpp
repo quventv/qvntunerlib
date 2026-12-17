@@ -21,7 +21,9 @@ public:
     void report(application::TelemetryLevel level, std::string_view site, std::string_view message) noexcept override;
 
 private:
+    /// @brief Takes the lines of the conditions.
     std::shared_ptr<spdlog::logger> logger_;
+    /// @brief Takes the exceptions that escaped the logger.
     std::shared_ptr<application::LogFailureReporter> failures_;
 };
 

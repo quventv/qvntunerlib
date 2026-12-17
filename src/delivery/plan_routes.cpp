@@ -10,6 +10,7 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The path of the plans.
 constexpr std::string_view path = "/api/v1/scan/plans";
 
 } // namespace

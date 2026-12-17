@@ -1,7 +1,10 @@
 #include <atomic>
+#include <cstdint>
+#include <expected>
 #include <memory>
-#include <stdexcept>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -9,8 +12,8 @@
 #include "application/silent_diagnostics.hpp"
 #include "delivery/guide_refresh_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
-#include "native_api_doubles.hpp"
 #include "memory_logos.hpp"
+#include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn;
@@ -19,27 +22,38 @@ using application::GuideRefreshStartError;
 
 namespace {
 
+/// @brief The token the frontend is configured with.
 constexpr const char* secret = "0123456789abcdef";
 
 /// @brief Answers as a case sets it and counts what was asked.
 class ScriptedRefresh final : public application::GuideRefreshControl {
 public:
+    /// @inheritdoc
     std::expected<void, GuideRefreshStartError> start() override
     {
         ++starts;
         if (refusal) { return std::unexpected(*refusal); }
         return {};
     }
+    /// @inheritdoc
     void request_stop() noexcept override { ++stops; }
+    /// @inheritdoc
     [[nodiscard]] application::GuideRefreshStatus status() const override { return current; }
 
+    /// @brief How many starts were asked.
     std::atomic<unsigned> starts{0};
+    /// @brief How many stops were asked.
     std::atomic<unsigned> stops{0};
+    /// @brief The refusal every start gives, when set.
     std::optional<GuideRefreshStartError> refusal;
+    /// @brief The status the refresh reports.
     application::GuideRefreshStatus current;
 };
 
+/// @brief Serves the routes of the refresh over a frontend on a free port.
 struct Served {
+    /// @brief Starts the frontend.
+    /// @param token The token the frontend is configured with, or empty.
     explicit Served(std::string token = secret)
         : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               delivery::NativeApiFrontend::default_signal_pace, {},
@@ -48,25 +62,43 @@ struct Served {
         port = api.start("127.0.0.1", 0).value();
     }
 
+    /// @brief Asks for a refresh.
+    /// @param sent The authorization header to send.
+    /// @return The answer.
     httplib::Result post(const std::string& sent = std::string("Bearer ") + secret)
     {
         return httplib::Client("127.0.0.1", port).Post("/api/v1/guide/refresh", httplib::Headers{{"Authorization", sent}}, "", "application/json");
     }
+    /// @brief Asks to stop the refresh.
+    /// @param sent The authorization header to send.
+    /// @return The answer.
     httplib::Result remove(const std::string& sent = std::string("Bearer ") + secret)
     {
         return httplib::Client("127.0.0.1", port).Delete("/api/v1/guide/refresh", httplib::Headers{{"Authorization", sent}});
     }
+    /// @brief Reads the status of the refresh.
+    /// @return The answer.
     httplib::Result get() { return httplib::Client("127.0.0.1", port).Get("/api/v1/guide/refresh"); }
 
+    /// @brief The refresh under test.
     ScriptedRefresh refresh;
+    /// @brief The guide the frontend reads.
     testing::SettableGuide guide;
+    /// @brief The logos the frontend reads.
     qvn::application::LogoArchive logos = qvn::testing::memory_logos();
+    /// @brief The line-up the frontend reads.
     testing::SettableLineup lineup;
+    /// @brief The scans the frontend controls.
     testing::ScriptedScans scans;
+    /// @brief The signal the frontend reads.
     application::SignalBoard signal;
+    /// @brief The devices the frontend lists.
     testing::SettableDevices devices;
+    /// @brief The recording leases, disabled.
     application::DisabledRecordingLeases recordings;
+    /// @brief The frontend under test.
     delivery::NativeApiFrontend api;
+    /// @brief The port the frontend listens on.
     std::uint16_t port = 0;
 };
 
@@ -128,9 +160,13 @@ TEST_CASE("A request that changes the refresh is refused without the token, and 
 
 TEST_CASE("A refused start names its reason and keeps the status the right code", "[delivery][guide][refresh]")
 {
+    /// @brief A refusal and its answer.
     struct Row {
+        /// @brief The refusal of the start.
         GuideRefreshStartError error;
+        /// @brief The status of the answer.
         int status;
+        /// @brief The body of the answer.
         const char* body;
     };
     for (const auto& row : {Row{GuideRefreshStartError::already_running, 409, R"({"code":"guide.refresh_running"})"},

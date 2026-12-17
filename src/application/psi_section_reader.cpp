@@ -8,12 +8,19 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The value that fills what is left of a packet after the last section.
 constexpr std::uint8_t stuffing_byte = 0xFF;
+/// @brief The least a section length counts: the rest of the header, one byte of body and the checksum.
 constexpr std::size_t least_length = 9;
+/// @brief The bit of the second byte that marks a section with the long syntax.
 constexpr std::uint8_t syntax_indicator = 0x80;
+/// @brief The bit that marks a section as the current one.
 constexpr std::uint8_t current_indicator = 0x01;
+/// @brief The bytes of a section before the bytes its length counts.
 constexpr std::size_t length_prefix_size = 3;
+/// @brief The bits of a length byte that belong to the length.
 constexpr std::uint8_t length_high_mask = 0x0F;
+/// @brief Where the byte that holds the current indicator is in a section.
 constexpr std::size_t current_offset = 5;
 
 } // namespace

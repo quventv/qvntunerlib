@@ -1,35 +1,48 @@
-#include "application/silent_diagnostics.hpp"
-#include "../support/scratch_path.hpp"
-#include "../support/quiet_parts.hpp"
-#include "../support/recording_telemetry.hpp"
-#include "adapters/tsduck/tsduck_backend.hpp"
-#include "adapters/tsduck/tsduck_decoding.hpp"
-#include "adapters/tsduck/notice_delivery.hpp"
-#include "adapters/tsduck/delivery_guard.hpp"
-#include "../support/rejecting_log_sink.hpp"
-#include "../support/bridge_log_scope.hpp"
-#include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
-#include <spdlog/spdlog.h>
+
+#include "../support/bridge_log_scope.hpp"
+#include "../support/quiet_parts.hpp"
+#include "../support/recording_telemetry.hpp"
+#include "../support/rejecting_log_sink.hpp"
+#include "../support/scratch_path.hpp"
+#include "adapters/tsduck/delivery_guard.hpp"
+#include "adapters/tsduck/notice_delivery.hpp"
+#include "adapters/tsduck/tsduck_backend.hpp"
+#include "adapters/tsduck/tsduck_decoding.hpp"
+#include "application/silent_diagnostics.hpp"
+
+#include <catch2/catch_test_macros.hpp>
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
+
+/// @brief Counts the failures of the log.
 class FailureCount final : public application::LogFailureReporter {
 public:
+    /// @inheritdoc
     void record() noexcept override { ++count; }
+    /// @brief How many failures were recorded.
     unsigned count = 0;
 };
-}
+
+} // namespace
 
 TEST_CASE("A notice formatting failure is counted and only a fixed message is delivered", "[tsduck][proxy][notice]")
 {
@@ -62,8 +75,11 @@ TEST_CASE("An exception before notice logging cannot cross the callback boundary
 
 TEST_CASE("An exception rethrown by the logger is contained after its failure handler", "[tsduck][proxy][notice]")
 {
+    /// @brief A sink that throws what is not an exception of the standard library.
     class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+        /// @inheritdoc
         void sink_it_(const spdlog::details::log_msg&) override { throw 7; }
+        /// @inheritdoc
         void flush_() override {}
     };
     FailureCount failures;

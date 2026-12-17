@@ -32,6 +32,7 @@ template <class TReceiver, class TEvent>
 concept EventReceiver = requires(TReceiver& receiver, const TEvent& event) {
     { receiver.deliver(event) } noexcept;
 };
+
 /// @brief Names what a kind of event needs to know of its values to be queued: which pending value a newer one replaces, how the
 /// numbering is written into a value, and the two values the queue makes itself.
 /// @tparam Policy The class that states it.
@@ -146,7 +147,9 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return queue_.size(); }
 
 private:
+    /// @brief The events the queue holds before it overflows.
     std::size_t capacity_;
+    /// @brief The events that wait, the oldest first.
     std::deque<TEvent> queue_;
     std::uint64_t next_ = 1;
     bool ended_ = false;
@@ -305,24 +308,41 @@ public:
 private:
     /// @brief What the thread and the dispatcher share.
     struct Core {
+        /// @brief Makes the state of a subscription.
+        /// @param to The receiver of the events.
+        /// @param port Takes the lines about the subscription.
+        /// @param capacity The events the queue holds before it overflows.
         Core(std::shared_ptr<Receiver> to, std::shared_ptr<Diagnostics> port, std::size_t capacity)
             : receiver(std::move(to)), diagnostics(std::move(port)), queue(capacity) {}
 
+        /// @brief Guards every other member.
         std::mutex mutex;
+        /// @brief Wakes the thread when an event is queued or the subscription is cancelled.
         std::condition_variable wake;
+        /// @brief Wakes the callers that wait for a delivery to end.
         std::condition_variable idle;
+        /// @brief Where the events go; released when the thread ends.
         std::shared_ptr<Receiver> receiver;
+        /// @brief Takes the lines about the subscription.
         std::shared_ptr<Diagnostics> diagnostics;
+        /// @brief The events that wait.
         EventQueue<TEvent, Policy> queue;
-        // Guarded by the mutex, like the queue.
+        /// @brief Paces the warning about a queue that was emptied.
         RateWindow lag_window{1, std::chrono::minutes(1)};
+        /// @brief The times the queue was emptied since the last warning.
         std::uint64_t emptied = 0;
+        /// @brief The thread that delivers.
         std::thread::id worker{};
+        /// @brief Whether the subscription was cancelled.
         bool cancelled = false;
+        /// @brief Whether the end was delivered.
         bool finished = false;
+        /// @brief Whether the receiver is being called.
         bool delivering = false;
     };
 
+    /// @brief Delivers the events of a subscription until it is cancelled or its end was delivered.
+    /// @param core The state shared with the dispatcher.
     static void run(Core& core)
     {
         std::unique_lock lock(core.mutex);
@@ -471,10 +491,13 @@ public:
         }
         return seen.size();
     }
+
 private:
     /// @brief One subscription the bus offers events to.
     struct Entry {
+        /// @brief The subscription, which the bus does not own.
         std::weak_ptr<Dispatcher> dispatcher;
+        /// @brief Which events it takes; empty takes all.
         Filter filter;
     };
 
@@ -517,6 +540,9 @@ private:
     }
 
     /// @brief Tells whether a subscription takes an event; a filter that throws skips that subscription for that event alone.
+    /// @param entry The subscription.
+    /// @param event The event.
+    /// @return True when the subscription takes the event.
     [[nodiscard]] bool takes(const Entry& entry, const TEvent& event) const noexcept
     {
         if (!entry.filter) { return true; }
@@ -527,6 +553,7 @@ private:
             return false;
         }
     }
+
     mutable std::mutex mutex_;
     std::shared_ptr<Diagnostics> diagnostics_;
     std::size_t limit_;

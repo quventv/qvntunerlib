@@ -47,8 +47,11 @@ public:
     }
 
 private:
+    /// @brief The longest silence or loss of lock that is waited out.
     Clock::duration patience_;
+    /// @brief The instant packets last arrived.
     MonotonicMark heard_;
+    /// @brief The instant the lock was first seen lost, or nothing while it holds.
     std::optional<MonotonicMark> unlocked_since_;
 };
 

@@ -45,11 +45,19 @@ private:
     /// @return The kind, or nothing for a unit of another standard, which the reader skips.
     [[nodiscard]] static std::optional<UnitKind> kind_of(std::uint8_t id) noexcept;
 
+    /// @brief Reads one data unit of teletext and hands its packet on.
+    /// @param unit The bytes of the unit, after its id and length.
+    /// @param kind What the unit id named.
+    /// @param pts The time stamp of the PES packet.
     void read_unit(std::span<const std::uint8_t> unit, UnitKind kind, std::optional<std::uint64_t> pts);
 
+    /// @brief Takes the packets.
     TeletextPacketSink& sink_;
+    /// @brief Counts what was read.
     TeletextReadStats& stats_;
+    /// @brief Decodes the address.
     Hamming84 nibbles_;
+    /// @brief Turns the bytes of a unit around.
     BitReversal bits_;
 };
 

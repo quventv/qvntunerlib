@@ -1,3 +1,17 @@
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <future>
+#include <optional>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "../support/eventually.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
 #include "tsAbortInterface.h"
 #include "tsDuckContext.h"
@@ -6,53 +20,61 @@
 #include "tsPAT.h"
 #include "tsSDT.h"
 #include "tsT2DeliverySystemDescriptor.h"
-#include "tsTuner.h"
 #include "tsTSPacket.h"
+#include "tsTuner.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <functional>
-#include <future>
-#include <thread>
-#include <vector>
+// TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
-
-#include "../support/eventually.hpp"
-#include "../support/manual_steady_clock.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
+
 /// @brief Supplies scripted packet reads without opening hardware.
 class ScriptedTuner final : public ts::Tuner {
 public:
+    /// @brief What a receive does.
     using Read = std::function<std::size_t(ts::TSPacket*, std::size_t, const ts::AbortInterface*)>;
+    /// @brief What setting a receive timeout does; it answers whether the tuner takes it.
     using Configure = std::function<bool(std::chrono::milliseconds)>;
+    /// @brief Takes what the tuner does.
+    /// @param duck The context.
+    /// @param read What a receive does.
+    /// @param configure What setting the timeout does; empty to take it.
     ScriptedTuner(ts::DuckContext& duck, Read read, Configure configure = {})
         : ts::Tuner(duck), read_(std::move(read)), configure_(std::move(configure)) {}
+    /// @inheritdoc
     bool isOpen() const override { return true; }
+    /// @inheritdoc
     bool setReceiveTimeout(std::chrono::milliseconds wait) override
     {
         if (configure_ && !configure_(wait)) { return false; }
         timeout_ = wait;
         return true;
     }
+    /// @inheritdoc
     std::chrono::milliseconds receiveTimeout() const override { return timeout_; }
+    /// @inheritdoc
     std::size_t receive(ts::TSPacket* packets, std::size_t capacity, const ts::AbortInterface* abort) override
     { return read_(packets, capacity, abort); }
+
 private:
+    /// @brief What a receive does.
     Read read_;
+    /// @brief What setting the timeout does.
     Configure configure_;
+    /// @brief The receive timeout.
     std::chrono::milliseconds timeout_{0};
 };
 
 /// @brief Refuses receive timeout configuration.
 class RejectingTuner final : public ts::Tuner {
 public:
+    /// @brief Takes the context.
+    /// @param duck The context.
     explicit RejectingTuner(ts::DuckContext& duck) : ts::Tuner(duck) {}
+    /// @inheritdoc
     bool setReceiveTimeout(std::chrono::milliseconds) override { return false; }
 };
 
@@ -85,7 +107,8 @@ ts::TSPacketVector tables(ts::DuckContext& duck)
     }
     return result;
 }
-}
+
+} // namespace
 
 TEST_CASE("Live pipe confirmation retries a receive timeout before reading valid tables", "[tsduck][nit][gap]")
 {
@@ -216,9 +239,12 @@ TEST_CASE("Repeated receive timeouts stop at the live confirmation deadline", "[
 
 TEST_CASE("Cancellation ends pipe confirmation while receive is waiting", "[tsduck][nit][gap]")
 {
+    /// @brief Aborts when the case says so.
     class Abort final : public ts::AbortInterface {
     public:
+        /// @inheritdoc
         bool aborting() const override { return cancelled.load(); }
+        /// @brief Whether the case cancelled.
         std::atomic<bool> cancelled{false};
     } abort;
     ts::DuckContext duck;

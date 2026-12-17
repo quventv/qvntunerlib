@@ -1,3 +1,11 @@
+<#
+.SYNOPSIS
+Gets a value that tells a process from another that took its identifier.
+.PARAMETER Process
+The process.
+.OUTPUTS
+The start of the process, or null when it ended and nobody has its status.
+#>
 function Get-FixtureStartIdentity([Diagnostics.Process] $Process) {
     if ($IsLinux) {
         $stat = [IO.File]::ReadAllText("/proc/$($Process.Id)/stat")

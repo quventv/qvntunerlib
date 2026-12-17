@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -8,6 +9,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -19,9 +22,9 @@
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/service_routes.hpp"
 #include "domain/service_vocabulary.hpp"
+#include "memory_logos.hpp"
 #include "native_api_doubles.hpp"
 #include "present.hpp"
-#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::application;
@@ -29,17 +32,24 @@ using qvn::delivery::NativeApiFrontend;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/nativeApiCases.json");
     return nlohmann::json::parse(file);
 }
 
-// One served interface over what a case sets.
+/// @brief Serves one interface over what a case sets.
 struct Served {
     /// @brief Says whether the interface can scan a plan a request names.
     enum class Plans { configured_only, named };
 
+    /// @brief Starts the interface.
+    /// @param token The token it is configured with, or empty.
+    /// @param tuners How many tuners the signal board has.
+    /// @param failures Counts the failures of the log.
+    /// @param plans_offered Whether the interface can scan a plan a request names.
     Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {}, Plans plans_offered = Plans::configured_only)
         : signal(tuners), api(guide, lineup, logos,
               plans_offered == Plans::named ? qvn::delivery::ScanDesk(scans, scans, plans) : qvn::delivery::ScanDesk(scans),
@@ -50,6 +60,9 @@ struct Served {
         port = api.start("127.0.0.1", 0).value();
     }
 
+    /// @brief Gets a path that must answer 200.
+    /// @param path The path.
+    /// @return The body.
     std::string get(const std::string& path)
     {
         const auto answer = httplib::Client("127.0.0.1", port).Get(path);
@@ -59,6 +72,8 @@ struct Served {
     }
 
     /// @brief Gets a path and returns its status with its body, whatever the status.
+    /// @param path The path.
+    /// @return The status and the body.
     std::pair<int, std::string> answer(const std::string& path)
     {
         const auto reply = httplib::Client("127.0.0.1", port).Get(path);
@@ -66,18 +81,32 @@ struct Served {
         return {reply->status, reply->body};
     }
 
+    /// @brief The guide the interface reads.
     qvn::testing::SettableGuide guide;
+    /// @brief The logos the interface reads.
     qvn::application::LogoArchive logos = qvn::testing::memory_logos();
+    /// @brief The line-up the interface reads.
     qvn::testing::SettableLineup lineup;
+    /// @brief The scans the interface controls.
     qvn::testing::ScriptedScans scans;
+    /// @brief The band plans a request may name.
     BandPlanRegistry plans = BandPlanRegistry::embedded();
+    /// @brief The signal the interface reads.
     SignalBoard signal;
+    /// @brief The devices the interface lists.
     qvn::testing::SettableDevices devices;
+    /// @brief The recording leases, disabled.
     DisabledRecordingLeases recordings;
+    /// @brief The interface under test.
     NativeApiFrontend api;
+    /// @brief The port the interface listens on.
     std::uint16_t port = 0;
 };
 
+/// @brief Reads the outcome of a scan from its code.
+/// @param code The code.
+/// @return The outcome.
+/// @exception std::invalid_argument When the code names no outcome.
 ScanOutcome outcome_of(const std::string& code)
 {
     for (const ScanOutcome each : {ScanOutcome::none, ScanOutcome::completed, ScanOutcome::interrupted, ScanOutcome::nothing_found}) {
@@ -88,6 +117,10 @@ ScanOutcome outcome_of(const std::string& code)
     throw std::invalid_argument("the cases name an outcome this build does not know: " + code);
 }
 
+/// @brief Reads a measure the cases state.
+/// @param stated The measure, or null.
+/// @return The measure, or none.
+/// @exception std::invalid_argument When the unit is unknown.
 std::optional<SignalMeasure> measure_of(const nlohmann::json& stated)
 {
     if (stated.is_null()) {
@@ -103,6 +136,9 @@ std::optional<SignalMeasure> measure_of(const nlohmann::json& stated)
 }
 
 /// @brief Reads the description a case states for a channel.
+/// @param channel The channel as the cases state it.
+/// @return The details.
+/// @exception std::invalid_argument When a component is of an unknown kind.
 qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
 {
     using namespace qvn::domain;
@@ -143,6 +179,8 @@ qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
 }
 
 /// @brief Reads the channels a case states.
+/// @param stated The channels.
+/// @return The numbered services.
 std::vector<NumberedService> channels_of(const nlohmann::json& stated)
 {
     std::vector<NumberedService> listed;

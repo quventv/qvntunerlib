@@ -49,8 +49,11 @@ public:
     [[nodiscard]] delivery::NativeApiFrontend::RouteGroups routes();
 
 private:
+    /// @brief Whether the group was made.
     bool routes_made_ = false;
+    /// @brief What the routes read.
     Parts parts_;
+    /// @brief The times of the routes.
     delivery::TeletextRouteTimes times_;
 };
 

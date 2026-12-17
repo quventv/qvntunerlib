@@ -1,11 +1,12 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
@@ -27,14 +28,23 @@ namespace {
 /// @brief Serves a line-up it was given.
 class FixedLineup final : public application::LineupSource {
 public:
+    /// @brief Takes the services.
+    /// @param services The services.
     explicit FixedLineup(std::vector<application::NumberedService> services) : services_(std::move(services)) {}
+    /// @inheritdoc
     [[nodiscard]] std::vector<application::NumberedService> services() const override { return services_; }
+    /// @inheritdoc
     [[nodiscard]] application::LineupOrigin origin() const override { return application::LineupOrigin::scanned; }
 
 private:
+    /// @brief The services.
     std::vector<application::NumberedService> services_;
 };
 
+/// @brief Makes a service that carries teletext.
+/// @param number The assigned number.
+/// @param pid The packet identifier of the teletext.
+/// @return The service.
 application::NumberedService with_teletext(std::uint32_t number, std::uint16_t pid)
 {
     application::ScannedService service{1, 2, domain::ServiceId(static_cast<std::uint16_t>(number)), std::nullopt, "service"};
@@ -43,6 +53,9 @@ application::NumberedService with_teletext(std::uint32_t number, std::uint16_t p
     return application::NumberedService{std::move(service), number};
 }
 
+/// @brief Makes a service that carries no teletext.
+/// @param number The assigned number.
+/// @return The service.
 application::NumberedService without_teletext(std::uint32_t number)
 {
     application::ScannedService service{1, 2, domain::ServiceId(static_cast<std::uint16_t>(number)), std::nullopt, "service"};
@@ -53,17 +66,26 @@ application::NumberedService without_teletext(std::uint32_t number)
 /// @brief The table of teletext sessions the session of the library owns, made as the session makes it, over scripted streams.
 class TeletextTable final {
 public:
+    /// @brief Makes the table.
+    /// @param streams The streams the sessions open.
+    /// @param lineup The line-up the packet identifiers come from.
     TeletextTable(testing::ScriptedStreams& streams, const FixedLineup& lineup)
         : pids_(lineup), sessions_(streams, pids_, steady_, testing::limits(), reports_, diagnostics_) {}
 
     /// @brief What the services read: the table and a diagnostics port.
+    /// @return The parts.
     [[nodiscard]] server::TeletextServices::Parts parts() { return {sessions_, std::make_shared<application::SilentDiagnostics>()}; }
 
 private:
+    /// @brief The clock of the sessions.
     application::SystemSteadyClock steady_;
+    /// @brief The diagnostics of the table.
     application::SilentDiagnostics diagnostics_;
+    /// @brief The packet identifiers of the line-up.
     application::teletext::LineupTeletextPids pids_;
+    /// @brief The log of the reports.
     application::teletext::TeletextReportLog reports_{diagnostics_};
+    /// @brief The sessions.
     application::teletext::TeletextSessions sessions_;
 };
 

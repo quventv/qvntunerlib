@@ -41,8 +41,11 @@ public:
     }
 
 private:
+    /// @brief The probe that reads the machine.
     std::unique_ptr<application::DeviceCapabilityProbe> inner_;
+    /// @brief The clock the lifetime is measured on.
     std::shared_ptr<const application::SteadyClock> clock_;
+    /// @brief Keeps the passports.
     application::CachedDeviceProbe cached_;
 };
 

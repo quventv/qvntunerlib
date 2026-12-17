@@ -90,7 +90,9 @@ public:
     [[nodiscard]] std::string listing() const;
 
 private:
+    /// @brief The makers, by name.
     std::map<std::string, Maker, std::less<>> makers_;
+    /// @brief The backends of the build that could not be added.
     std::vector<Absence> absences_;
 };
 

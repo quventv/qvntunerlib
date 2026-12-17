@@ -10,12 +10,18 @@ namespace qvn::adapters {
 class ObservedTuneWire final {
 public:
     /// @brief Tunes and delivers each available measurement to the borrowed callback.
+    /// @param tuner The tuner.
+    /// @param carrier The carrier.
+    /// @param context The caller context.
+    /// @param callback Receives each measurement, or null for none.
+    /// @return The result of the tune.
     [[nodiscard]] std::expected<void, application::TunerError> call(application::Tuner& tuner,
         const domain::Multiplex& carrier, void* context, qvn_td_signal_cb callback) const
     {
         class CallbackObserver final : public application::ScanSignalObserver {
         public:
             CallbackObserver(void* context, qvn_td_signal_cb callback) : context_(context), callback_(callback) {}
+            /// @inheritdoc
             void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
             {
                 const auto wire = SignalWire().write(reading);

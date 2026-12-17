@@ -1,10 +1,13 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <expected>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "application/logo_archive.hpp"
@@ -48,7 +51,9 @@ public:
     }
 
 private:
+    /// @brief The images.
     application::MemoryLogoStorage inner_;
+    /// @brief Whether the images are lost.
     std::shared_ptr<std::atomic<bool>> lost_;
 };
 
@@ -99,8 +104,11 @@ public:
     }
 
 private:
+    /// @brief Guards the archive.
     mutable std::mutex mutex_;
+    /// @brief Whether the storage lost its images.
     std::shared_ptr<std::atomic<bool>> lost_ = std::make_shared<std::atomic<bool>>(false);
+    /// @brief The archive.
     std::unique_ptr<application::LogoArchive> inner_;
 };
 

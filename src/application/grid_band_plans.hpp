@@ -58,6 +58,9 @@ public:
     [[nodiscard]] std::vector<CarrierAlternatives> groups() const override;
 
 private:
+    /// @brief Holds a grid and rates already checked.
+    /// @param grid The channels to ask.
+    /// @param symbol_rates The rates to try on each channel.
     CableGridPlan(ChannelGrid grid, std::vector<std::uint32_t> symbol_rates) noexcept
         : grid_(std::move(grid)), symbol_rates_(std::move(symbol_rates))
     {

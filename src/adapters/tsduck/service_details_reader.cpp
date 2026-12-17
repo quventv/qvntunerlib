@@ -14,6 +14,9 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief Views the valid descriptors of a list.
+/// @param list The list.
+/// @return One view for each valid descriptor, borrowing the list.
 std::vector<DescriptorView> views_of(const ts::DescriptorList& list)
 {
     std::vector<DescriptorView> views;
@@ -25,6 +28,9 @@ std::vector<DescriptorView> views_of(const ts::DescriptorList& list)
     return views;
 }
 
+/// @brief Gives a service its type, its kind and whether it is high definition.
+/// @param details The details to fill.
+/// @param type The service type of the SDT; zero says nothing.
 void describe_service(domain::ServiceDetails& details, std::uint8_t type)
 {
     if (type == 0) { return; }
@@ -144,4 +150,5 @@ void ServiceDetailsReader::describe_from_programmes(const ServiceProgrammes& pro
         }
     }
 }
+
 } // namespace qvn::adapters

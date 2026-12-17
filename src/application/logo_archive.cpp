@@ -254,4 +254,5 @@ std::expected<void, LogoError> LogoArchive::remove(const domain::ServiceIdentity
     warn("logo.remove_failed", "A logo could not be removed: {}.", code_of(removed.error()));
     return std::unexpected(removed.error());
 }
+
 } // namespace qvn::application

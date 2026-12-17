@@ -31,21 +31,30 @@ namespace {
 /// @brief A stream that gives one byte a read and counts how many of its kind are alive.
 class CountedStream final : public qvn::application::ChannelStream {
 public:
+    /// @brief Counts itself alive.
+    /// @param alive The count.
     explicit CountedStream(int& alive) : alive_(alive) { ++alive_; }
+    /// @brief Counts itself gone.
     ~CountedStream() override { --alive_; }
 
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override { return std::vector<std::uint8_t>{7}; }
 
 private:
+    /// @brief The count of streams alive.
     int& alive_;
 };
 
 /// @brief A stream whose every read succeeds and gives no byte.
 class EmptyStream final : public qvn::application::ChannelStream {
 public:
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override { return std::vector<std::uint8_t>{}; }
 };
 
+/// @brief Opens a counted stream.
+/// @param alive The count of streams alive.
+/// @return The open stream.
 std::shared_ptr<OpenStream> held(int& alive)
 {
     return std::make_shared<OpenStream>(std::make_unique<CountedStream>(alive), std::make_shared<qvn::testing::RecordingDiagnostics>());
@@ -54,9 +63,13 @@ std::shared_ptr<OpenStream> held(int& alive)
 /// @brief A stream that gives the packets it was given in one read, then waits until it is interrupted.
 class ScriptedStream final : public qvn::application::ChannelStream {
 public:
+    /// @brief Takes the script.
+    /// @param packets How many packets the first read gives.
+    /// @param throws Whether a read throws.
     /// @param parked Counts the reads that are waiting; owned by the case.
     explicit ScriptedStream(std::size_t packets, bool throws = false, std::atomic<std::size_t>* parked = nullptr) : packets_(packets), throws_(throws), parked_(parked) {}
 
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
         std::vector<std::uint8_t> bytes;
@@ -65,6 +78,7 @@ public:
         return bytes;
     }
 
+    /// @inheritdoc
     std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait) override
     {
         if (throws_) { throw std::runtime_error("the tuner went away"); }
@@ -79,6 +93,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     void interrupt() noexcept override
     {
         {
@@ -89,18 +104,52 @@ public:
     }
 
 private:
+    /// @brief Guards the packets and the interruption.
     std::mutex mutex_;
+    /// @brief Signals that packets arrived or the stream was interrupted.
     std::condition_variable arrived_;
+    /// @brief How many packets the next read gives.
     std::size_t packets_;
+    /// @brief Whether a read throws.
     bool throws_;
+    /// @brief Counts the reads that are waiting.
     std::atomic<std::size_t>* parked_;
+    /// @brief Whether the stream was interrupted.
     bool interrupted_ = false;
 };
 
+/// @brief Opens a scripted stream.
+/// @param packets How many packets the first read gives.
+/// @param throws Whether a read throws.
+/// @return The open stream.
 std::shared_ptr<OpenStream> scripted(std::size_t packets, bool throws = false)
 {
     return std::make_shared<OpenStream>(std::make_unique<ScriptedStream>(packets, throws), std::make_shared<qvn::testing::RecordingDiagnostics>());
 }
+
+/// @brief A stream that answers its reads from a list and keeps the `read_into` the base class gives.
+class AnsweringStream final : public qvn::application::ChannelStream {
+public:
+    /// @brief What a read answers.
+    using Answer = std::expected<std::vector<std::uint8_t>, StreamEnd>;
+
+    /// @brief Takes the answers.
+    /// @param answers The answers, in order.
+    explicit AnsweringStream(std::vector<Answer> answers) : answers_(std::move(answers)) {}
+
+    /// @inheritdoc
+    Answer read(std::chrono::milliseconds) override
+    {
+        if (next_ == answers_.size()) { return std::unexpected(StreamEnd::source_ended); }
+        return answers_[next_++];
+    }
+
+private:
+    /// @brief The answers.
+    std::vector<Answer> answers_;
+    /// @brief The answer the next read gives.
+    std::size_t next_ = 0;
+};
 
 } // namespace
 
@@ -279,28 +328,6 @@ TEST_CASE("The allocating read gives at most the size of its own buffer", "[sess
     CHECK(first->size() == OpenStream::allocating_read_size);
     CHECK(second->size() == 4 * 188);
 }
-
-namespace {
-
-/// @brief A stream that answers its reads from a list and keeps the `read_into` the base class gives.
-class AnsweringStream final : public qvn::application::ChannelStream {
-public:
-    using Answer = std::expected<std::vector<std::uint8_t>, StreamEnd>;
-
-    explicit AnsweringStream(std::vector<Answer> answers) : answers_(std::move(answers)) {}
-
-    Answer read(std::chrono::milliseconds) override
-    {
-        if (next_ == answers_.size()) { return std::unexpected(StreamEnd::source_ended); }
-        return answers_[next_++];
-    }
-
-private:
-    std::vector<Answer> answers_;
-    std::size_t next_ = 0;
-};
-
-} // namespace
 
 TEST_CASE("A stream that gives data, then nothing, then other data gives each byte once", "[session][registry]")
 {

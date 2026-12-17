@@ -15,6 +15,7 @@
 
 namespace qvn::delivery {
 
+/// @brief The UDP socket of the responder.
 class UdpSocket;
 
 /// @brief Answers the discovery requests HDHomeRun clients broadcast, over IPv4 UDP, on a thread of its own.
@@ -33,6 +34,7 @@ public:
 
     /// @brief Stops answering.
     ~HdHomeRunDiscoveryResponder();
+
     HdHomeRunDiscoveryResponder(const HdHomeRunDiscoveryResponder&) = delete;
     HdHomeRunDiscoveryResponder& operator=(const HdHomeRunDiscoveryResponder&) = delete;
 
@@ -47,13 +49,22 @@ public:
     void stop();
 
 private:
+    /// @brief Answers the requests that arrive until a stop comes.
+    /// @param stop Ends the work.
+    /// @param restarts Counts the failures in a row; told when an answer is given.
     void answer_until(const std::stop_token& stop, application::RestartedWork& restarts);
 
+    /// @brief Reads a request and writes the reply.
     HdHomeRunDiscovery codec_;
+    /// @brief The port the device serves its documents on.
     std::uint16_t http_port_;
+    /// @brief Takes the lines.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief Limits the answers.
     application::RateWindow budget_;
+    /// @brief The socket, or null while the responder does not answer.
     std::unique_ptr<UdpSocket> socket_;
+    /// @brief The thread that answers.
     std::jthread answering_;
 };
 

@@ -1,10 +1,11 @@
 #include <cstddef>
+#include <ios>
 #include <memory>
 #include <mutex>
 #include <ostream>
 #include <sstream>
-#include <streambuf>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <utility>
@@ -26,17 +27,24 @@ namespace {
 /// @brief A sink that refuses every line with the text it was given.
 class RefusingSink final : public spdlog::sinks::base_sink<std::mutex> {
 public:
+    /// @brief Takes the text every refusal carries.
+    /// @param reason The text.
     explicit RefusingSink(std::string reason) : reason_(std::move(reason)) {}
 
 private:
+    /// @inheritdoc
     void sink_it_(const spdlog::details::log_msg&) override { throw std::runtime_error(reason_); }
+    /// @inheritdoc
     void flush_() override {}
 
+    /// @brief The text every refusal carries.
     std::string reason_;
 };
 
 /// @brief A logger over a sink that refuses, with the notice as its error handler, and the stream the notice writes to.
 struct Fixture {
+    /// @brief Makes the logger and the notice.
+    /// @param reason The text the sink refuses with.
     explicit Fixture(std::string reason)
         : failures(std::make_shared<qvn::application::LogFailureCounter<>>()), notice(std::make_shared<LogFailureNotice>(failures, warning)),
           logger("fixture", std::make_shared<RefusingSink>(std::move(reason)))
@@ -44,19 +52,28 @@ struct Fixture {
         logger.set_error_handler([notice = notice](const std::string& message) noexcept { (*notice)(message); });
     }
 
+    /// @brief What the notice wrote.
     std::ostringstream warning;
+    /// @brief The count of failures.
     std::shared_ptr<qvn::application::LogFailureCounter<>> failures;
+    /// @brief The notice.
     std::shared_ptr<LogFailureNotice> notice;
+    /// @brief The logger over the refusing sink.
     spdlog::logger logger;
 };
 
 /// @brief A buffer that refuses every character.
 class ClosedBuffer final : public std::streambuf {
 protected:
+    /// @inheritdoc
     int_type overflow(int_type) override { throw std::runtime_error("closed"); }
+    /// @inheritdoc
     std::streamsize xsputn(const char*, std::streamsize) override { throw std::runtime_error("closed"); }
 };
 
+/// @brief Counts the lines of a text.
+/// @param text The text.
+/// @return The number of line ends.
 std::size_t lines_in(const std::string& text)
 {
     std::size_t lines = 0;

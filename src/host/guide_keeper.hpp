@@ -53,12 +53,17 @@ public:
     [[nodiscard]] bool saving() const noexcept { return saver_.has_value(); }
 
 private:
+    /// @brief Keeps the state of the session alive.
     qvntuner::SessionAccess::Hold held_;
+    /// @brief How the guide is kept.
     Options options_;
+    /// @brief The store of the snapshot.
     std::unique_ptr<application::GuidePersistence> persistence_;
+    /// @brief Restores and saves the events.
     application::GuideCheckpoint checkpoint_;
+    /// @brief How many events the snapshot gave back.
     std::size_t restored_;
-    // Last, so its final save runs first.
+    /// @brief Saves on an interval; last, so its final save runs first.
     std::optional<application::GuideSaver> saver_;
 };
 

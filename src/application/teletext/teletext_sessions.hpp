@@ -242,33 +242,67 @@ public:
     [[nodiscard]] std::uint64_t observer_failures() const noexcept { return observer_failures_.load(); }
 
 private:
+    /// @brief Reads the stream until the session ends, then finishes it.
+    /// @param stop Asks the session to stop.
     void run(const std::stop_token& stop);
+
+    /// @brief Reads the stream until it ends, goes silent, idles or a stop comes.
+    /// @param stop Asks the session to stop.
+    /// @return Why the reading ended.
     [[nodiscard]] TeletextSessionEnd pump(const std::stop_token& stop);
+
+    /// @brief Writes the line of the end of the session, at the level its reason asks.
+    /// @param reason Why the session ended.
     void say_end(TeletextSessionEnd reason);
+
+    /// @brief Reads once and judges whether the session goes on.
+    /// @return Why the session ends, or nothing when it goes on.
     [[nodiscard]] std::optional<TeletextSessionEnd> read_once();
+
+    /// @brief Releases the stream, closes the cache, reports the end and publishes it.
+    /// @param reason Why the session ended.
     void finish(TeletextSessionEnd reason);
 
+    /// @brief The channel number.
     std::uint32_t channel_;
+    /// @brief Measures idleness and silence.
     const SteadyClock& clock_;
+    /// @brief The limits.
     TeletextSessionLimits limits_;
+    /// @brief Receives the report.
     TeletextSessionObserver& observer_;
+    /// @brief Takes the lines.
     Diagnostics& diagnostics_;
+    /// @brief Decodes the stream.
     TeletextDecoder decoder_;
+    /// @brief The stream of the channel, released when the session ends.
     std::unique_ptr<ChannelStream> stream_;
+    /// @brief Why the session ended, or nothing while it runs.
     std::atomic<std::optional<TeletextSessionEnd>> end_{std::nullopt};
+    /// @brief Counts the users and decides when the session is idle.
     UseCount use_;
+    /// @brief Decides when a silent stream is given up.
     ReceptionWatch watch_;
+    /// @brief The reports the observer refused.
     std::atomic<std::uint64_t> observer_failures_{0};
+    /// @brief Guards the publication of the end.
     mutable std::mutex finished_mutex_;
+    /// @brief Wakes the callers that wait for the end.
     mutable std::condition_variable finished_changed_;
+    /// @brief The thread of the session; the last member, so that it is joined before the rest is destroyed.
     std::jthread thread_;
 };
 
 /// @brief Counts as one user of a session while it lives.
 class TeletextLease final {
 public:
-
+    /// @brief Takes the share of another lease, which is left released.
+    /// @param other The lease to take it from.
     TeletextLease(TeletextLease&& other) noexcept : session_(std::move(other.session_)) {}
+
+    /// @brief Gives back the share held and takes the one of another lease.
+    /// @param other The lease to take it from.
+    /// @return This lease.
     TeletextLease& operator=(TeletextLease&& other) noexcept
     {
         if (this != &other) {
@@ -298,6 +332,7 @@ private:
     /// @param session The session; it must not be null.
     explicit TeletextLease(std::shared_ptr<TeletextSession> session) noexcept : session_(std::move(session)) {}
 
+    /// @brief Gives the share back, once.
     void release() noexcept
     {
         if (session_) {
@@ -306,6 +341,7 @@ private:
         }
     }
 
+    /// @brief The session; null once the lease was moved or released.
     std::shared_ptr<TeletextSession> session_;
 };
 
@@ -357,6 +393,7 @@ private:
     /// @brief The channel was marked as being opened by this request, which must open it with the PID given, or find it in the stream
     /// when the line-up holds no components of the channel.
     struct Marked {
+        /// @brief The PID the line-up gave, or nothing when the stream has to tell it.
         std::optional<std::uint16_t> pid;
     };
 
@@ -378,16 +415,27 @@ private:
         void destroy() noexcept { sessions_.clear(); }
 
     private:
+        /// @brief The sessions that ended.
         std::vector<std::shared_ptr<TeletextSession>> sessions_;
     };
 
     /// @brief What the table decided for a request, and the sessions that had ended meanwhile.
     struct Claim {
+        /// @brief A lease on a session that is open, a refusal, or the mark that this request opens the channel.
         std::variant<TeletextLease, TeletextOpenError, Marked> outcome;
+        /// @brief The sessions that ended, to destroy with the table unlocked.
         EndedSessions ended;
     };
 
+    /// @brief Takes a share of an open session, or decides how the request goes on.
+    /// @param channel The channel number.
+    /// @return The decision.
     [[nodiscard]] Claim claim(std::uint32_t channel);
+
+    /// @brief Opens a channel this request marked, and enters its session in the table.
+    /// @param channel The channel number.
+    /// @param pid The PID of its teletext, or nothing when the stream has to tell it.
+    /// @return The lease, or why the session was not opened.
     [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::optional<std::uint16_t> pid);
 
     /// @brief Finds the PID of the teletext of a channel in the programme map its stream carries.
@@ -401,18 +449,34 @@ private:
     /// @param channel The number the line-up gives the channel.
     /// @return `true` when the line-up holds the channel and none of its components.
     [[nodiscard]] bool learns(std::uint32_t channel) const;
+
+    /// @brief Takes the sessions that ended out of the table; the lock is held.
+    /// @return The sessions, to destroy with the table unlocked.
     [[nodiscard]] EndedSessions sweep();
+
+    /// @brief Takes the mark of an opening off a channel and wakes the requests that wait for it.
+    /// @param channel The channel number.
     void end_opening(std::uint32_t channel);
 
+    /// @brief Opens the streams of channels.
     ChannelStreams& streams_;
+    /// @brief Tells the PID of the teletext of a channel.
     const TeletextPidSource& pids_;
+    /// @brief The clock of the sessions.
     const SteadyClock& clock_;
+    /// @brief The limits.
     TeletextSessionLimits limits_;
+    /// @brief Receives the report of each session that ends.
     TeletextSessionObserver& observer_;
+    /// @brief Takes the lines.
     Diagnostics& diagnostics_;
+    /// @brief Guards the table and the channels being opened.
     mutable std::mutex mutex_;
+    /// @brief Wakes the requests that wait for a channel to finish opening.
     std::condition_variable opened_;
+    /// @brief The sessions, by channel.
     std::map<std::uint32_t, std::shared_ptr<TeletextSession>> sessions_;
+    /// @brief The channels being opened.
     std::set<std::uint32_t> opening_;
 };
 

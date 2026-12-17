@@ -48,6 +48,7 @@ public:
     }
 
 private:
+    /// @brief Counts a failure on the receiver, when there is one.
     void record() const noexcept { if (failures_) { failures_->record(); } }
 
     application::LogFailureReporter* failures_;

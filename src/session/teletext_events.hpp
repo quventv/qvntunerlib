@@ -73,8 +73,11 @@ public:
     [[nodiscard]] bool delivering_here() const noexcept { return delivering_.load() == std::this_thread::get_id(); }
 
 private:
+    /// @brief The sink of the caller.
     std::shared_ptr<qvntuner::TeletextSink> sink_;
+    /// @brief Why the subscription ended.
     std::shared_ptr<const std::atomic<qvntuner::TeletextEndReason>> reason_;
+    /// @brief The thread that is delivering an event now, or none.
     std::atomic<std::thread::id> delivering_{};
 };
 
@@ -121,26 +124,54 @@ public:
     void close() noexcept;
 
 private:
+    /// @brief Holds the parts of a subscription that `start` made.
+    /// @param lease The use of the session of the channel.
+    /// @param feed What to deliver.
+    /// @param clock Measures the time a subtitle waits for the page that ends it.
+    /// @param diagnostics Takes the lines of the subscription.
+    /// @param reason Holds why the subscription ended.
+    /// @param receiver Hands the events to the sink.
+    /// @param dispatcher Queues the events for the thread that delivers.
     TeletextSubscription(application::teletext::TeletextLease lease, qvntuner::TeletextFeed feed, const application::SteadyClock& clock,
         std::shared_ptr<application::Diagnostics> diagnostics, std::shared_ptr<std::atomic<qvntuner::TeletextEndReason>> reason,
         std::shared_ptr<TeletextReceiver> receiver, std::shared_ptr<TeletextDispatcher> dispatcher);
 
+    /// @brief Reads the cache on the thread of the subscription until it is cancelled or ended.
     void run();
+
+    /// @brief Offers the changes of the cache as events, or as cues when the feed is a subtitle.
+    /// @param changes The changes since the last reading.
     void publish(const application::teletext::TeletextChanges& changes);
+
+    /// @brief Offers the cues the follower has ready.
     void publish_cues();
+
+    /// @brief Ends the subscription because the session of its channel ended.
     void finish();
 
+    /// @brief The use of the session of the channel; given back when the thread ends.
     std::optional<application::teletext::TeletextLease> lease_;
+    /// @brief What to deliver.
     qvntuner::TeletextFeed feed_;
+    /// @brief Makes cues out of the pages of a subtitle service.
     std::optional<application::teletext::TeletextSubtitleFollower> follower_;
+    /// @brief Takes the lines of the subscription.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief Why the subscription ended.
     std::shared_ptr<std::atomic<qvntuner::TeletextEndReason>> reason_;
+    /// @brief Hands the events to the sink.
     std::shared_ptr<TeletextReceiver> receiver_;
+    /// @brief Queues the events for the thread that delivers.
     std::shared_ptr<TeletextDispatcher> dispatcher_;
+    /// @brief The sequence of the cache the last reading reached.
     std::uint64_t seen_;
+    /// @brief Set when the subscription is cancelled.
     std::atomic<bool> stopping_{false};
+    /// @brief Set when the session of the library ends the subscription.
     std::atomic<bool> closing_{false};
+    /// @brief Serializes the joins of the thread.
     std::mutex join_mutex_;
+    /// @brief The thread that reads the cache.
     std::thread reader_;
 };
 
@@ -153,15 +184,25 @@ public:
     /// @brief A place for one subscription, held from before it is made until it is recorded; it gives itself back if it is not.
     class Reservation final {
     public:
+        /// @brief Takes the place of another reservation.
+        /// @param other The reservation, which holds none afterwards.
         Reservation(Reservation&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+
         Reservation(const Reservation&) = delete;
         Reservation& operator=(const Reservation&) = delete;
         Reservation& operator=(Reservation&&) = delete;
+
+        /// @brief Gives the place back when it was not recorded.
         ~Reservation() { if (owner_ != nullptr) { owner_->give_back(); } }
 
     private:
         friend class TeletextSubscriptions;
+
+        /// @brief Holds a place already counted.
+        /// @param owner The registry that counted it.
         explicit Reservation(TeletextSubscriptions& owner) noexcept : owner_(&owner) {}
+
+        /// @brief The registry the place goes back to, or null once it was spent.
         TeletextSubscriptions* owner_;
     };
 
@@ -185,9 +226,13 @@ private:
     /// @brief Gives back a place that was reserved and never used.
     void give_back() noexcept;
 
+    /// @brief Guards the places and the subscriptions.
     std::mutex mutex_;
+    /// @brief The places reserved and not yet recorded.
     std::size_t reserved_ = 0;
+    /// @brief The subscriptions recorded, held weakly.
     std::vector<std::weak_ptr<TeletextSubscription>> held_;
+    /// @brief Whether the registry was closed.
     bool closed_ = false;
 };
 

@@ -1,7 +1,5 @@
 #include <algorithm>
 #include <chrono>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <map>
 #include <memory>
 #include <set>
@@ -9,9 +7,12 @@
 #include <string>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "../support/precondition_trap.hpp"
 #include "application/band_plan_registry.hpp"
 #include "application/multiplex_key.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::BandPlanError;
@@ -19,8 +20,12 @@ using application::BandPlanRegistry;
 
 namespace {
 
+/// @brief A block of one channel, which any kind of plan reads.
 constexpr std::string_view one_block = "474000000/8000000*1";
 
+/// @brief Parses a table that must be refused.
+/// @param text The table.
+/// @return The error of the refusal.
 BandPlanError refusal_of(const std::string& text)
 {
     const auto parsed = BandPlanRegistry::parse(text);

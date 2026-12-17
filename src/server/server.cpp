@@ -1,6 +1,7 @@
+#include <cstdint>
 #include <expected>
-#include <iterator>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -37,6 +38,8 @@ namespace {
 /// the groups are composed.
 /// @param roles The roles of the session.
 /// @param teletext The teletext services, whose group is made once.
+/// @param events The group of the events.
+/// @return The groups.
 qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles, qvn::server::TeletextServices& teletext,
     const std::shared_ptr<qvn::server::EventRoutes>& events)
 {
@@ -55,6 +58,10 @@ qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Role
     return groups;
 }
 
+/// @brief Makes the identity the HDHomeRun frontend answers with.
+/// @param roles The roles of the session.
+/// @param options The options of the server.
+/// @return The identity.
 qvn::delivery::DeviceIdentity identity_of(const qvn::session::Roles& roles, const ServerOptions& options)
 {
     return {.device_id = std::format("{:08X}", options.device_id), .friendly_name = options.name, .base_url = "", .tuner_count = roles.backend.tuners()};
@@ -62,7 +69,12 @@ qvn::delivery::DeviceIdentity identity_of(const qvn::session::Roles& roles, cons
 
 } // namespace
 
+/// @brief Holds the frontends of a server and what they stand on.
 struct Server::State {
+    /// @brief Makes the frontends; none is started.
+    /// @param session The hold on the session.
+    /// @param options The options of the server.
+    /// @param announced The number of tuners a discovery answer names.
     State(SessionAccess::Hold session, const ServerOptions& options, AnnouncedTuners announced)
         : held(std::move(session)),
           roles(*held.roles),
@@ -84,6 +96,8 @@ struct Server::State {
     State& operator=(const State&) = delete;
 
     /// @brief Starts every frontend the options ask for, each in a step of its own, and stops at the first that fails.
+    /// @param options The options of the server.
+    /// @return Nothing, or the refusal of the first frontend that failed.
     std::expected<void, Error> bring_up(const ServerOptions& options)
     {
         return start_native(options)
@@ -92,6 +106,9 @@ struct Server::State {
             .and_then([&] { return start_discovery(options); });
     }
 
+    /// @brief Starts the native interface.
+    /// @param options The options of the server.
+    /// @return Nothing, or `Error::listen_failed`.
     std::expected<void, Error> start_native(const ServerOptions& options)
     {
         const auto bound = api.start(options.listen, options.api_port);
@@ -101,6 +118,9 @@ struct Server::State {
         return {};
     }
 
+    /// @brief Starts the HDHomeRun frontend.
+    /// @param options The options of the server.
+    /// @return Nothing, or `Error::listen_failed`.
     std::expected<void, Error> start_hdhomerun(const ServerOptions& options)
     {
         const auto bound = hdhomerun.start(options.listen, options.port);
@@ -110,6 +130,9 @@ struct Server::State {
         return {};
     }
 
+    /// @brief Starts the answer to discovery requests when the options ask for it.
+    /// @param options The options of the server.
+    /// @return Nothing; a discovery that cannot start is a warning.
     std::expected<void, Error> start_discovery(const ServerOptions& options)
     {
         if (!options.discovery) { return {}; }
@@ -120,17 +143,27 @@ struct Server::State {
         return {};
     }
 
+    /// @brief Keeps the state of the session alive.
     SessionAccess::Hold held;
+    /// @brief The roles of the session.
     const qvn::session::Roles& roles;
+    /// @brief The number of tuners a discovery answer names.
     AnnouncedTuners tuners;
-    // Before the frontend, so it is destroyed after it.
+    /// @brief The teletext services; before the frontend, so they are destroyed after it.
     qvn::server::TeletextServices teletext;
+    /// @brief The group of the events.
     std::shared_ptr<qvn::server::EventRoutes> events;
+    /// @brief The native interface.
     qvn::delivery::NativeApiFrontend api;
+    /// @brief The HDHomeRun frontend.
     qvn::delivery::HdHomeRunFrontend hdhomerun;
+    /// @brief The SAT>IP service of the build.
     std::unique_ptr<SatIpService> satip;
+    /// @brief Answers the discovery requests.
     std::optional<qvn::delivery::HdHomeRunDiscoveryResponder> discovery;
+    /// @brief The port of the HDHomeRun frontend.
     std::uint16_t port = 0;
+    /// @brief The port of the native interface.
     std::uint16_t api_port = 0;
 };
 

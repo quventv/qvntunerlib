@@ -25,8 +25,11 @@ using qvntuner::ServerOptions;
 
 namespace {
 
+/// @brief The token of the server of the cases.
 constexpr const char* token = "0123456789abcdef";
 
+/// @brief Makes options for a server on loopback ports of the system's choice.
+/// @return The options.
 ServerOptions loopback()
 {
     ServerOptions options;
@@ -36,18 +39,25 @@ ServerOptions loopback()
     return options;
 }
 
+/// @brief Makes a channel on a terrestrial carrier.
+/// @param number The assigned number.
+/// @return The channel.
 application::Channel channel(std::uint32_t number)
 {
     return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(7), std::nullopt, "Rete"}, number},
         std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
 }
 
+/// @brief Makes the headers of an authorized request.
+/// @return The headers.
 httplib::Headers bearer()
 {
     return {{"Authorization", std::string("Bearer ") + token}};
 }
 
 /// @brief Lends a session the SAT>IP frontends of the build, as the host does.
+/// @param dependencies The dependencies of the session.
+/// @return The dependencies, with the frontends where the build has them.
 session::SessionDependencies with_satip_frontends(session::SessionDependencies dependencies)
 {
 #if defined(QVN_HAS_SATIP_FRONTEND)

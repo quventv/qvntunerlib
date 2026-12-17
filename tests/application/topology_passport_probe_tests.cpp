@@ -1,12 +1,13 @@
 #include <algorithm>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
 #include <expected>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
@@ -20,26 +21,40 @@ namespace {
 /// @brief Answers each reading with the facts or the refusal it was given and remembers the ordinal it was asked.
 class ScriptedReading final : public DeviceTopologyReading {
 public:
+    /// @brief Makes a reading that gives an answer.
+    /// @param answer The facts or the refusal every reading gives.
     explicit ScriptedReading(std::expected<DeviceTopologyFacts, TunerError> answer) : answer_(std::move(answer)) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<DeviceTopologyFacts, TunerError> read(std::size_t ordinal) const override
     {
         asked_ = ordinal;
         return answer_;
     }
 
+    /// @brief Gets the ordinal of the last reading.
+    /// @return The ordinal.
     [[nodiscard]] std::size_t asked() const noexcept { return asked_; }
 
 private:
+    /// @brief The facts or the refusal every reading gives.
     std::expected<DeviceTopologyFacts, TunerError> answer_;
+    /// @brief The ordinal the last reading was asked for.
     mutable std::size_t asked_ = 0;
 };
 
+/// @brief Makes the inventory entry of a device.
+/// @param systems The delivery systems the inventory names.
+/// @return The device.
 TunerDevice device_with(std::vector<std::string> systems)
 {
     return TunerDevice{.name = "Hauppauge WinTV-dualHD", .detail = {}, .systems = std::move(systems), .vendor_id = 0x2040, .product_id = 0x826D};
 }
 
+/// @brief Finds a step of a passport.
+/// @param passport The passport.
+/// @param kind The step.
+/// @return The step, which must be there.
 const ProbeStep& step_of(const DevicePassport& passport, ProbeStepKind kind)
 {
     const auto found = std::ranges::find(passport.steps, kind, &ProbeStep::step);

@@ -9,12 +9,19 @@ namespace qvn::application::teletext {
 
 namespace {
 
+/// @brief The stream id of private stream 1, which carries EBU data.
 constexpr std::uint8_t private_stream_1 = 0xBD;
+/// @brief The bytes of a PES packet before the bytes its length counts.
 constexpr std::size_t pes_prefix_size = 6;
+/// @brief The bytes of the fixed part of the header of a PES packet.
 constexpr std::size_t pes_fixed_header_size = 9;
+/// @brief The bytes of a time stamp.
 constexpr std::size_t pts_size = 5;
+/// @brief The bits of the byte of flags that hold the marker.
 constexpr std::uint8_t marker_mask = 0xC0;
+/// @brief The value of the marker bits.
 constexpr std::uint8_t marker_bits = 0x80;
+/// @brief The flag that says the header carries a presentation time stamp.
 constexpr std::uint8_t pts_flag = 0x80;
 
 /// @brief Reads a presentation time stamp of 33 bits from its five bytes (ISO/IEC 13818-1, clause 2.4.3.7).

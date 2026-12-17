@@ -23,9 +23,12 @@ public:
     /// @return The ticks, below `range`.
     [[nodiscard]] constexpr std::uint64_t since(Pts earlier) const noexcept { return (ticks_ + range - earlier.ticks_) % range; }
 
+    /// @brief Compares two time stamps.
+    /// @return `true` if both hold the same ticks.
     [[nodiscard]] friend constexpr bool operator==(Pts, Pts) noexcept = default;
 
 private:
+    /// @brief The ticks, below `range`.
     std::uint64_t ticks_;
 };
 

@@ -50,6 +50,7 @@ public:
     }
 
 private:
+    /// @brief The text written so far, from the opening bracket.
     std::string text_ = "[";
 };
 

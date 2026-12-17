@@ -29,6 +29,10 @@ constexpr std::uint64_t highest_cable_symbol_rate = 20'000'000;
 /// @brief The most packet identifiers a request lists.
 constexpr unsigned most_pids = 32;
 
+/// @brief Reads a decimal number and scales it by a power of ten.
+/// @param value The text: digits, optionally a point and a fraction of at most digits digits.
+/// @param digits The fraction digits the result carries.
+/// @return The number times ten to digits, or nothing for any other text.
 [[nodiscard]] std::optional<std::uint64_t> decimal(std::string_view value, unsigned digits)
 {
     const auto dot = value.find('.');
@@ -100,6 +104,11 @@ private:
 };
 
 /// @brief Reads a DVB-T or DVB-T2 request whose frequency and PIDs were read.
+/// @param fields The fields of the query.
+/// @param frequency The frequency.
+/// @param pids The packet identifiers.
+/// @param system dvbt or dvbt2.
+/// @return The tuning, or nothing for a bandwidth, a pipe or a field the system does not take.
 std::optional<SatIpTuning> terrestrial_tuning(const QueryFields& fields, const domain::Frequency& frequency, const SatIpPids& pids, std::string_view system)
 {
     if (fields.has("sr")) { return std::nullopt; }
@@ -117,6 +126,10 @@ std::optional<SatIpTuning> terrestrial_tuning(const QueryFields& fields, const d
 }
 
 /// @brief Reads a DVB-C request whose frequency and PIDs were read.
+/// @param fields The fields of the query.
+/// @param frequency The frequency.
+/// @param pids The packet identifiers.
+/// @return The tuning, or nothing for a symbol rate or a field the system does not take.
 std::optional<SatIpTuning> cable_tuning(const QueryFields& fields, const domain::Frequency& frequency, const SatIpPids& pids)
 {
     if (fields.has("bw") || fields.has("plp")) { return std::nullopt; }
@@ -125,6 +138,7 @@ std::optional<SatIpTuning> cable_tuning(const QueryFields& fields, const domain:
     return SatIpTuning{std::make_unique<domain::CableMultiplex>(frequency, static_cast<std::uint32_t>(*symbols)), pids,
         {"1.2", std::format("{},,dvbc,,{},,,,", fields.field("freq"), fields.field("sr")), std::string(fields.field("pids"))}};
 }
+
 } // namespace
 
 std::optional<SatIpPids> SatIpPids::read(std::string_view text)
@@ -172,4 +186,5 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
     if (system == "dvbc") { return cable_tuning(*fields, *frequency, *pids); }
     return std::nullopt;
 }
+
 } // namespace qvn::adapters

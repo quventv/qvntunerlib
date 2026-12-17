@@ -50,8 +50,11 @@ namespace {
 
 using namespace application;
 
+/// @brief Names what a notice of the bridge says.
 enum class NoticeMeaning { unknown_device, uncalibrated, malformed, quality_available, quality_unavailable, stream_ended, stream_failed, stream_cancelled, unknown };
+/// @brief The type of a notice code of the ABI.
 using WireNotice = decltype(QVN_TD_NOTICE_BDA_UNKNOWN);
+/// @brief Pairs each notice code with its meaning.
 constexpr std::array notice_table{
     std::pair{QVN_TD_NOTICE_BDA_UNKNOWN, NoticeMeaning::unknown_device},
     std::pair{QVN_TD_NOTICE_BDA_UNCALIBRATED, NoticeMeaning::uncalibrated},
@@ -62,15 +65,29 @@ constexpr std::array notice_table{
     std::pair{QVN_TD_NOTICE_STREAM_FAILED, NoticeMeaning::stream_failed},
     std::pair{QVN_TD_NOTICE_STREAM_CANCELLED, NoticeMeaning::stream_cancelled},
 };
+
 class Bridge;
+/// @brief Reads the text a failed stream left in the bridge.
+/// @param api The bridge.
+/// @return The text of the diagnostic.
 std::string stream_failure_detail(const Bridge& api);
+/// @brief Gives the detail of a notice that has none.
+/// @return An empty text.
 std::string no_notice_detail(const Bridge&) { return {}; }
+
+/// @brief Says how a kind of notice is written: its level, its text and where its detail comes from.
 struct NoticeLog {
+    /// @brief What the notice says.
     NoticeMeaning meaning;
+    /// @brief The level it is written at, unless its detail names a failure that sets another.
     spdlog::level::level_enum level;
+    /// @brief The text, to which the detail is appended.
     const char* text;
+    /// @brief Reads the detail from the bridge.
     std::string (*detail)(const Bridge&);
 };
+
+/// @brief Says how each meaning is written.
 constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::unknown_device, spdlog::level::warn, "BDA model not registered; using available quality without calibrated power or SNR", &no_notice_detail},
     NoticeLog{NoticeMeaning::uncalibrated, spdlog::level::debug, "BDA model has no supported calibrated power or SNR interface", &no_notice_detail},
@@ -90,7 +107,12 @@ constexpr std::array notice_logs{
     X(event_reader_destroy) X(services_read) X(describe_services) X(describe_services_read) \
     X(event_reader_set_details_cb) X(stream_set_details_cb) X(event_reader_set_time_cb) X(stream_set_time_cb) X(device_topology_read)
 
+/// @brief Receives a notice of the bridge and writes it to the log.
+/// @param context The Bridge that registered it.
+/// @param notice The code of the notice.
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
+
+/// @brief The loaded TSDuck bridge: its procedures, its logger and the text of its failures.
 class Bridge final {
 public:
     /// @brief Loads the bridge and registers for its notices.
@@ -113,6 +135,8 @@ public:
     Bridge(const Bridge&) = delete;
     Bridge& operator=(const Bridge&) = delete;
 
+    /// @brief Gets the receiver of the logging failures.
+    /// @return The receiver, or null.
     [[nodiscard]] LogFailureReporter* failure_reporter() const noexcept { return failures_.get(); }
 
     /// @brief Sets the logger that receives the lines of the bridge.
@@ -140,6 +164,9 @@ public:
         });
     }
 
+    /// @brief Gives the logger to an action, or counts a logging failure when there is none or the action throws.
+    /// @tparam Action Takes the logger.
+    /// @param action The action.
     template<typename Action>
         requires std::invocable<Action, spdlog::logger&>
     void report(Action&& action) const noexcept
@@ -157,6 +184,10 @@ public:
 #undef QVN_DECLARE
 #undef QVN_TD_PROCEDURES
 
+    /// @brief Reads the text of the last failure of a handle, or of the calling thread when none is given.
+    /// @tparam T The type of the handle.
+    /// @param handle The handle, or null.
+    /// @return The text, with any text of a bridge that is not known replaced by a fixed code.
     template<typename T = void>
     [[nodiscard]] std::string diagnostic(T* handle = nullptr) const
     {
@@ -247,7 +278,15 @@ constexpr std::int32_t wire_of(SourceKind source) noexcept
     std::unreachable();
 }
 
+/// @brief Borrows a string as the text of the ABI.
+/// @param value The string, which outlives the use.
+/// @return The text.
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
+
+/// @brief Copies a text of the bridge.
+/// @param value The text.
+/// @return The copy.
+/// @exception std::invalid_argument The text names no bytes or more than the ABI allows.
 std::string as_string(qvn_td_text value)
 {
     if (value.size == 0) { return {}; }
@@ -255,6 +294,9 @@ std::string as_string(qvn_td_text value)
     return {value.data, static_cast<std::size_t>(value.size)};
 }
 
+/// @brief Gets the failure a status of the ABI stands for, reporting a status the ABI does not name once.
+/// @param status The status.
+/// @return The failure.
 TunerError error_of(int32_t status)
 {
     return TsduckStatus().read(status, [](int32_t) {
@@ -263,12 +305,19 @@ TunerError error_of(int32_t status)
     });
 }
 
+/// @brief Gets the result a status of the ABI stands for.
+/// @param status The status.
+/// @return Nothing for success, otherwise the failure.
 std::expected<void, TunerError> result_of(int32_t status)
 {
     if (status == QVN_TD_OK) { return {}; }
     return std::unexpected(error_of(status));
 }
 
+/// @brief Narrows a lock wait to the width of the ABI.
+/// @param wait The wait.
+/// @return The milliseconds.
+/// @exception std::invalid_argument The wait is negative or does not fit.
 uint32_t wait_of(std::chrono::milliseconds wait)
 {
     if (wait.count() < 0 || wait.count() > std::numeric_limits<uint32_t>::max()) {
@@ -277,12 +326,17 @@ uint32_t wait_of(std::chrono::milliseconds wait)
     return static_cast<uint32_t>(wait.count());
 }
 
+/// @brief What a callback of the bridge gathered, and whether it met anything it could not keep.
+/// @tparam T What is gathered.
 template<typename T>
 struct CallbackOutput {
+    /// @brief What was gathered.
     T value;
+    /// @brief Whether a callback refused what it was given.
     bool failed = false;
 };
 
+/// @brief The services a read of the bridge gathered.
 using Services = CallbackOutput<std::vector<ScannedService>>;
 
 /// @brief Takes one service of the bridge into the `Services` the context points to; a null service or a failure marks the output failed.
@@ -312,9 +366,13 @@ enum class CallbackState { running, failed };
 
 /// @brief What the callback of the descriptions gathered while the bridge called it.
 struct Descriptions {
+    /// @brief The descriptions that were within the contract.
     std::vector<ServiceDetailsWire::Described> read;
+    /// @brief The descriptions that were not.
     std::size_t refused = 0;
+    /// @brief The reason of the last refusal.
     std::optional<ServiceWireRefusal> last_refusal;
+    /// @brief Whether the callback could go on.
     CallbackState state = CallbackState::running;
 };
 
@@ -356,7 +414,9 @@ template <DescriptionCall Call>
 
 /// @brief Counts what a set of descriptions was attached to.
 struct Attached {
+    /// @brief The services that got a description.
     std::size_t described = 0;
+    /// @brief Those whose description holds a programme map.
     std::size_t mapped = 0;
 };
 
@@ -392,7 +452,11 @@ void report_attached(std::size_t services, const Attached& attached, const Descr
     });
 }
 
-// A refused description leaves the plain service list.
+/// @brief Asks the bridge for the descriptions and gives each service its own; a refusal leaves the plain service list.
+/// @param services The services.
+/// @param call The call that asks the bridge.
+/// @param diagnostic Gives the text of the bridge failure, for the line that tells it.
+/// @return What was attached.
 template <DescriptionCall Call>
 Attached attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
 {
@@ -405,6 +469,7 @@ Attached attach_descriptions(std::vector<ScannedService>& services, const Call& 
     report_attached(services.size(), attached, *output);
     return attached;
 }
+
 /// @brief Puts an event of the bridge into the guide store, with the details that came just before it.
 /// @param parts The store and the clock.
 /// @param event The event.
@@ -419,6 +484,8 @@ void store_event(const ReceptionParts& parts, const qvn_td_event& event, Pending
 }
 
 /// @brief Hands the instant of a time table to its observer.
+/// @param time The observer.
+/// @param wire The instant, or null; a structure smaller than the library's is passed over.
 void observe_time(TimeObserver& time, const qvn_td_network_time* wire) noexcept
 {
     if (!wire || wire->size < sizeof(qvn_td_network_time)) { return; }
@@ -476,8 +543,14 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
         else { output.failed = true; }
     } catch (...) { output.failed = true; }
 }
+
+/// @brief Tunes a device or a recording through the bridge and reads its services and carriers.
 class TunerProxy final : public Tuner, public CarrierDiscovery {
 public:
+    /// @brief Makes the tuner at the bridge.
+    /// @param request The source and the lock wait.
+    /// @param source A device or a recording.
+    /// @exception std::runtime_error The bridge refused the tuner.
     TunerProxy(const BackendRequest& request, SourceKind source)
         : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source)))
     {
@@ -495,6 +568,7 @@ public:
         });
     }
 
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const domain::Multiplex& mux, ScanSignalObserver* observer) override
     {
         CarrierWireWriter writer;
@@ -512,6 +586,7 @@ public:
         if (!result) { report_refusal("tune", result.error()); }
         return result;
     }
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         Services output{};
@@ -524,6 +599,7 @@ public:
         unmapped_.note(attached.described, attached.mapped);
         return services;
     }
+    /// @inheritdoc
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
@@ -535,6 +611,7 @@ public:
         return output.value.empty() ? nullptr : std::move(output.value.front());
     }
 
+    /// @inheritdoc
     [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
@@ -546,7 +623,9 @@ public:
         return std::move(output.value);
     }
 private:
-    // A band scan expects silent carriers and its own cancellation.
+    /// @brief Writes why the bridge refused an operation; a band scan expects silent carriers and its own cancellation.
+    /// @param operation Names the operation.
+    /// @param reason The failure.
     void report_refusal(std::string_view operation, TunerError reason) const noexcept
     {
         const bool expected = reason == TunerError::no_signal || reason == TunerError::no_service_table || reason == TunerError::cancelled;
@@ -562,7 +641,8 @@ private:
         });
     }
 
-    // The scan goes on with the carrier it asked for.
+    /// @brief Writes that a carrier could not be read; the scan goes on with the carrier it asked for.
+    /// @param what Names what was read.
     void report_unread(std::string_view what) const noexcept
     {
         bridge().report([&](spdlog::logger& logger) {
@@ -574,10 +654,15 @@ private:
     UnmappedCarriers unmapped_;
 };
 
+/// @brief Lists the devices the bridge finds.
 class InventoryProxy final : public DeviceInventory {
 public:
+    /// @brief Makes the inventory.
+    /// @param kind Devices or a recording.
+    /// @param source The tuner the backend receives from.
     InventoryProxy(SourceKind kind, std::string source) : kind_(kind), source_(std::move(source)) {}
 
+    /// @inheritdoc
     std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const TunerDevice> listed) const override
     {
         if (tuner != 0) { return std::nullopt; }
@@ -585,6 +670,7 @@ public:
         return DeviceSource::position_in(listed, source_);
     }
 
+    /// @inheritdoc
     std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         CallbackOutput<std::vector<TunerDevice>> output{};
@@ -615,8 +701,12 @@ private:
     std::string source_;
 };
 
+/// @brief Filters the packets of one service through the bridge.
 class FilterProxy final : public ServiceFilter {
 public:
+    /// @brief Makes the filter at the bridge.
+    /// @param service The service to keep.
+    /// @exception std::runtime_error The bridge refused the filter.
     explicit FilterProxy(domain::ServiceId service) : handle_(bridge(), bridge().filter_create(service.value()))
     {
         if (!handle_) {
@@ -626,6 +716,7 @@ public:
     }
     ~FilterProxy() override = default;
 
+    /// @inheritdoc
     void filter(std::span<const uint8_t> packets, std::vector<uint8_t>& kept) override
     {
         CallbackOutput<std::vector<uint8_t>*> output{&kept};
@@ -646,8 +737,12 @@ private:
     NativeHandle<qvn_td_filter, &Bridge::filter_destroy> handle_;
 };
 
+/// @brief Reads the events of a multiplex through the bridge into the guide store.
 class EventProxy final : public EventReading {
 public:
+    /// @brief Makes the reader at the bridge and sets its optional receivers.
+    /// @param parts The store, the clock and the observer of the time tables.
+    /// @exception std::runtime_error The bridge refused the reader.
     explicit EventProxy(const ReceptionParts& parts) : parts_(parts),
         handle_(bridge(), bridge().event_reader_create(this, [](void* context, const qvn_td_event* event) noexcept {
             auto& self = *static_cast<EventProxy*>(context);
@@ -675,6 +770,7 @@ public:
 
     ~EventProxy() override = default;
 
+    /// @inheritdoc
     void read(std::span<const uint8_t> packets) override
     {
         failed_ = false;
@@ -697,8 +793,16 @@ private:
     NativeHandle<qvn_td_event_reader, &Bridge::event_reader_destroy> handle_;
 };
 
+/// @brief Receives a multiplex through the bridge and publishes its packets, events and signal.
 class StreamProxy final : public MultiplexStream {
 public:
+    /// @brief Makes the stream at the bridge and sets its optional receivers.
+    /// @param request The source and the lock wait.
+    /// @param source A device or a recording.
+    /// @param packets Takes the packets.
+    /// @param parts The store, the signal board, the clock and the observer of the time tables.
+    /// @param tuner The index the signal board knows the tuner by.
+    /// @exception std::runtime_error The bridge refused the stream.
     StreamProxy(const BackendRequest& request, SourceKind source, PacketFanOut& packets, const ReceptionParts& parts, std::size_t tuner)
         : packets_(packets), parts_(parts), tuner_(tuner),
           handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source),
@@ -713,6 +817,7 @@ public:
     }
     ~StreamProxy() override = default;
 
+    /// @inheritdoc
     std::expected<void, TunerError> start(const domain::Multiplex& mux) override
     {
         stop();
@@ -729,9 +834,13 @@ public:
         return result_of(status);
     }
 
+    /// @inheritdoc
     void stop() noexcept override { bridge().stream_stop(handle_.get()); }
 
 private:
+    /// @brief Runs a delivery, and ends the stream on the first one that fails.
+    /// @tparam F The delivery.
+    /// @param action The delivery.
     template<std::invocable F>
     void deliver(F&& action) noexcept
     {
@@ -799,16 +908,23 @@ private:
     NativeHandle<qvn_td_stream, &Bridge::stream_destroy> handle_;
 };
 
+/// @brief Makes the streams and filters of the bridge.
 class ReceptionProxy final : public ReceptionFactory {
 public:
+    /// @brief Makes the factory.
+    /// @param request The source and the lock wait.
+    /// @param source A device or a recording.
+    /// @param parts What the receptions feed.
     ReceptionProxy(BackendRequest request, SourceKind source, const ReceptionParts& parts)
         : request_(std::move(request)), source_(source), parts_(parts) {}
 
+    /// @inheritdoc
     std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut& packets) override
     {
         if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
         return std::make_unique<StreamProxy>(request_, source_, packets, parts_, tuner);
     }
+    /// @inheritdoc
     std::unique_ptr<ServiceFilter> filter(domain::ServiceId service) override
     {
         return std::make_unique<FilterProxy>(service);

@@ -110,8 +110,6 @@ qvn_status qvn_session_find_channel(const qvn_session* session, uint32_t origina
     });
 }
 
-
-
 qvn_status qvn_session_logo_get(const qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_logo** out)
 {
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }

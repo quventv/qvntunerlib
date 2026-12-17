@@ -6,17 +6,25 @@ namespace qvn::session {
 
 class ScanPause::Leave final {
 public:
+    /// @brief Holds a wait that is under way.
+    /// @param pause The pause.
+    /// @param wait The stop source of the wait.
     Leave(ScanPause& pause, std::stop_source& wait) noexcept : pause_(pause), wait_(wait) {}
+
+    /// @brief Takes the wait out of the pause.
     ~Leave()
     {
         const std::scoped_lock lock(pause_.mutex_);
         std::erase(pause_.under_way_, &wait_);
     }
+
     Leave(const Leave&) = delete;
     Leave& operator=(const Leave&) = delete;
 
 private:
+    /// @brief The pause.
     ScanPause& pause_;
+    /// @brief The stop source of the wait.
     std::stop_source& wait_;
 };
 

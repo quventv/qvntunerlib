@@ -36,6 +36,7 @@ public:
     ComponentFilter(std::unique_ptr<ServiceFilter> inner, ComponentPicks picks, std::shared_ptr<Diagnostics> diagnostics = nullptr);
 
     /// @brief Reads packets of the multiplex and appends those of the service that the picks keep.
+    /// @details Packets of a service the inner filter drops never reach the picks.
     /// @param packets Whole packets of 188 bytes.
     /// @param kept Where the packets are appended.
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override;
@@ -46,12 +47,24 @@ public:
     [[nodiscard]] std::vector<ListedComponent> listed() const;
 
 private:
+    /// @brief One transport packet.
     using Packet = PsiSectionReader::Packet;
 
+    /// @brief Decides what becomes of one packet when the picks keep some components only.
+    /// @param packet The packet.
+    /// @param kept Where the packet is appended when it passes.
     void take(Packet packet, std::vector<std::uint8_t>& kept);
+    /// @brief Reads the tables in packets that all pass, to list the components.
+    /// @param packets Whole packets.
     void watch(std::span<const std::uint8_t> packets);
+    /// @brief Follows the table of programmes to the identifier of the programme map.
+    /// @param packet A packet of the table.
     void read_programmes(Packet packet);
+    /// @brief Takes a programme map into the choice of the components that pass.
+    /// @param section The section of the map.
+    /// @param kept Where the rewritten map is appended, or null to write none.
     void apply(std::span<const std::uint8_t> section, std::vector<std::uint8_t>* kept);
+    /// @brief Drops what was learned from the programme map, when the map moves.
     void forget_map();
 
     std::unique_ptr<ServiceFilter> inner_;

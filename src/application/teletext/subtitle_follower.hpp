@@ -46,17 +46,28 @@ public:
     void cue(const TeletextCue& found) override { waiting_.push_back(found); }
 
 private:
+    /// @brief Notes when the subtitle on show began to be shown, so that `idle` can time it.
     void follow_cue();
 
+    /// @brief The cache whose pages are read.
     const TeletextPageCache& cache_;
+    /// @brief The magazine of the subtitle page.
     std::uint8_t magazine_;
+    /// @brief The number of the subtitle page.
     std::uint8_t page_number_;
+    /// @brief Measures cue time.
     const SteadyClock& clock_;
+    /// @brief The longest a cue is shown when no page ends it.
     std::chrono::milliseconds cue_limit_;
+    /// @brief The time stamp of the subtitle on show, or nothing when none is.
     std::optional<std::uint64_t> armed_start_;
+    /// @brief The instant the subtitle on show was first seen.
     SteadyClock::time_point armed_at_;
+    /// @brief The cues found and not yet taken.
     std::vector<TeletextCue> waiting_;
+    /// @brief Counts what the extractor did.
     TeletextCueStats stats_;
+    /// @brief Extracts the cues from the pages.
     TeletextSubtitleExtractor extractor_;
 };
 

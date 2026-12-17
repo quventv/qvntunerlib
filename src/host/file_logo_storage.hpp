@@ -41,7 +41,9 @@ private:
     /// @return The path.
     [[nodiscard]] std::filesystem::path path_of(const domain::ServiceIdentity& service, application::LogoKind kind) const;
 
+    /// @brief The folder of the logos.
     std::filesystem::path folder_;
+    /// @brief Receives the lines of the storage.
     mutable SnapshotLog log_;
 };
 

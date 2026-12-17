@@ -1,13 +1,10 @@
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
-#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,23 +12,31 @@
 #include "../support/scan_rounds.hpp"
 #include "fixtures.hpp"
 
-using namespace std::chrono_literals;
 using qvn::cabi::testing::open_handle;
 using qvn::cabi::testing::three_channels;
 
 namespace {
 
+/// @brief Makes the state of a fake backend.
+/// @return The state.
 std::shared_ptr<qvn::testing::FakeBackendState> new_state()
 {
     return std::make_shared<qvn::testing::FakeBackendState>();
 }
 
+/// @brief What a subscription heard.
 struct Heard {
+    /// @brief How many lease events were heard.
     std::atomic<unsigned> leases{0};
+    /// @brief The change the last lease event gave.
     std::atomic<std::uint32_t> change{99};
+    /// @brief How many ended events were heard.
     std::atomic<unsigned> ended{0};
 };
 
+/// @brief Hears a lease event.
+/// @param user The `Heard` of the case.
+/// @param event The record.
 void on_lease(void* user, uint64_t, const qvn_lease_event* event)
 {
     auto& heard = *static_cast<Heard*>(user);
@@ -39,36 +44,57 @@ void on_lease(void* user, uint64_t, const qvn_lease_event* event)
     ++heard.leases;
 }
 
+/// @brief Hears an ended event.
+/// @param user The `Heard` of the case.
 void on_ended(void* user, uint64_t, const qvn_ended_event*)
 {
     ++static_cast<Heard*>(user)->ended;
 }
 
-// The scans and line-ups heard, in order.
+/// @brief The scans and line-ups heard, in order.
 struct Order {
+    /// @brief Notes an event.
+    /// @param kind `s` for a scan, `l` for a line-up.
     void note(char kind)
     {
         const std::scoped_lock lock(mutex);
         heard.push_back(kind);
     }
+
+    /// @brief Tells whether a line-up was heard after a scan.
+    /// @return `true` if one was; otherwise `false`.
     [[nodiscard]] bool scan_then_lineup()
     {
         const std::scoped_lock lock(mutex);
         const auto scan = heard.find('s');
         return scan != std::string::npos && heard.find('l', scan) != std::string::npos;
     }
+
+    /// @brief Counts the scans heard.
+    /// @return The count.
     [[nodiscard]] std::size_t scans()
     {
         const std::scoped_lock lock(mutex);
         return static_cast<std::size_t>(std::ranges::count(heard, 's'));
     }
+
+    /// @brief Guards the record.
     std::mutex mutex;
+    /// @brief The kinds heard, one letter each, in order.
     std::string heard;
 };
 
+/// @brief Notes a scan event in an `Order`.
+/// @param user The `Order` of the case.
 void on_scan_noted(void* user, uint64_t, const qvn_scan_event*) { static_cast<Order*>(user)->note('s'); }
+
+/// @brief Notes a line-up event in an `Order`.
+/// @param user The `Order` of the case.
 void on_lineup_noted(void* user, uint64_t, const qvn_lineup_event*) { static_cast<Order*>(user)->note('l'); }
 
+/// @brief Makes callbacks that note the scans and the line-ups.
+/// @param order Receives the notes.
+/// @return The callbacks.
 qvn_event_callbacks scans_and_lineups(Order& order)
 {
     qvn_event_callbacks callbacks{};

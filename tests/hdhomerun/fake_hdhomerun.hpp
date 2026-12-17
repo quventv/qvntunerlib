@@ -4,11 +4,13 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -25,14 +27,18 @@ namespace qvn::testing {
 /// @brief A local HDHomeRun protocol peer, with a real discovery and scripted control/transport.
 class FakeHdHomeRun final {
 public:
+    /// @brief The bytes of a frame.
     using Bytes = HdHomeRunWireFixture::Bytes;
+    /// @brief A command the peer received: the name and the value.
     using Command = std::pair<std::string, std::string>;
+    /// @brief The address the peer answers on.
 #if defined(__APPLE__)
-    // macOS answers on 127.0.0.1 alone unless an administrator adds a loopback alias.
+    // macOS answers on 127.0.0.1 unless a loopback alias exists.
     static constexpr auto address = "127.0.0.1";
 #else
     static constexpr auto address = "127.0.0.2";
 #endif
+    /// @brief The port of the protocol.
     static constexpr std::uint16_t port = 65001;
     /// @brief The longest a peer waits for another process to release the port.
     static constexpr std::chrono::seconds hold_limit{60};
@@ -55,6 +61,7 @@ public:
         video_ = std::jthread([this](std::stop_token stop) { video_until(stop); });
     }
 
+    /// @brief Stops the threads and closes the sockets.
     ~FakeHdHomeRun()
     {
         controls_.request_stop();
@@ -72,11 +79,19 @@ public:
     FakeHdHomeRun(const FakeHdHomeRun&) = delete;
     FakeHdHomeRun& operator=(const FakeHdHomeRun&) = delete;
 
+    /// @brief Tells whether the peer took the port.
+    /// @return `true` when it did; otherwise `false`.
     [[nodiscard]] bool ready() const noexcept { return ready_; }
 
+    /// @brief Makes the peer refuse a lock as taken.
+    /// @param value `true` to refuse it.
     void busy(bool value) { busy_ = value; }
+    /// @brief Makes the peer leave the lock out of a status.
+    /// @param value `true` to leave it out.
     void omit_lock(bool value) { omit_lock_ = value; }
 
+    /// @brief Gets the commands the peer received, the lock key held read as `<held>`.
+    /// @return The commands, in order.
     [[nodiscard]] std::vector<Command> commands()
     {
         const std::scoped_lock lock(mutex_);
@@ -103,13 +118,19 @@ private:
     }
 
 #if defined(_WIN32)
+    /// @brief A socket of the platform.
     using Socket = SOCKET;
+    /// @brief The value of a socket that is not open.
     static constexpr Socket invalid = INVALID_SOCKET;
 #else
+    /// @brief A socket of the platform.
     using Socket = int;
+    /// @brief The value of a socket that is not open.
     static constexpr Socket invalid = -1;
 #endif
 
+    /// @brief Closes a socket.
+    /// @param socket The socket; one that is not open is left alone.
     void close(Socket socket) const noexcept
     {
         if (socket == invalid) {
@@ -122,6 +143,9 @@ private:
 #endif
     }
 
+    /// @brief Waits a short while for a socket to have something to read.
+    /// @param socket The socket.
+    /// @return `true` when it is readable; otherwise `false`.
     [[nodiscard]] bool readable(Socket socket) const
     {
         if (socket == invalid) {
@@ -144,6 +168,11 @@ private:
         return ::select(nfds, &set, nullptr, nullptr, &wait) > 0;
     }
 
+    /// @brief Fills a buffer from a socket.
+    /// @param socket The socket.
+    /// @param bytes The buffer.
+    /// @param stop Ends the wait.
+    /// @return `true` when the buffer is full; otherwise `false`.
     [[nodiscard]] bool read(Socket socket, std::span<std::uint8_t> bytes, std::stop_token stop)
     {
         while (!bytes.empty() && !stop.stop_requested()) {
@@ -163,11 +192,19 @@ private:
         return bytes.empty();
     }
 
+    /// @brief Writes bytes to a socket.
+    /// @param socket The socket.
+    /// @param bytes The bytes.
+    /// @return `true` when all were written; otherwise `false`.
     [[nodiscard]] bool send(Socket socket, std::span<const std::uint8_t> bytes)
     {
         return RawSend().all(socket, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
+    /// @brief Reads a request frame and takes the command out of it.
+    /// @param socket The socket.
+    /// @param stop Ends the wait.
+    /// @return The command, or nothing when the frame is short, damaged or names no command.
     [[nodiscard]] std::optional<Command> request(Socket socket, std::stop_token stop)
     {
         std::array<std::uint8_t, 4> header{};
@@ -208,6 +245,9 @@ private:
         return command.first.empty() ? std::nullopt : std::optional<Command>(std::move(command));
     }
 
+    /// @brief Records a command and builds the frame that answers it.
+    /// @param command The command.
+    /// @return The frame.
     [[nodiscard]] Bytes response(const Command& command)
     {
         const auto& [name, value] = command;
@@ -238,6 +278,8 @@ private:
         return wire_.frame(5, payload);
     }
 
+    /// @brief Serves the control connections until stopped.
+    /// @param stop Ends the loop.
     void control_until(std::stop_token stop)
     {
         while (!stop.stop_requested()) {
@@ -258,6 +300,8 @@ private:
         }
     }
 
+    /// @brief Sends packets to the target port until stopped.
+    /// @param stop Ends the loop.
     void video_until(std::stop_token stop)
     {
         constexpr std::size_t packet = 188;
@@ -280,18 +324,30 @@ private:
         }
     }
 
+    /// @brief Builds and checks the frames.
     HdHomeRunWireFixture wire_;
+    /// @brief The socket the packets leave by.
     delivery::UdpSocket video_socket_;
+    /// @brief Answers the discovery.
     delivery::HdHomeRunDiscoveryResponder discovery_{delivery::HdHomeRunDiscovery(0x10AB12C5, 2), 5004,
         std::make_shared<application::SilentDiagnostics>()};
+    /// @brief The socket the control connections arrive on.
     Socket listener_ = invalid;
+    /// @brief Whether a lock is refused as taken.
     std::atomic<bool> busy_{false};
+    /// @brief Whether the lock is left out of a status.
     std::atomic<bool> omit_lock_{false};
+    /// @brief The port the packets go to, or 0 before a target is set.
     std::atomic<std::uint16_t> target_{0};
+    /// @brief Whether the port was taken.
     bool ready_ = false;
+    /// @brief Guards the commands.
     std::mutex mutex_;
+    /// @brief The commands received.
     std::vector<Command> commands_;
+    /// @brief The thread that serves the controls.
     std::jthread controls_;
+    /// @brief The thread that sends the packets.
     std::jthread video_;
 };
 

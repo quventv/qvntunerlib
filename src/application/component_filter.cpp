@@ -10,13 +10,22 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The packet identifier of the table of programmes.
 constexpr std::uint16_t table_of_programmes_pid = 0;
+/// @brief The table identifier of the table of programmes.
 constexpr std::uint8_t table_of_programmes_id = 0x00;
+/// @brief The table identifier of a programme map.
 constexpr std::uint8_t map_id = 0x02;
+/// @brief Where the entries of the table of programmes start in a section, in bytes.
 constexpr std::size_t programme_entries_offset = 8;
+/// @brief The size of one entry of the table of programmes, in bytes.
 constexpr std::size_t programme_entry_size = 4;
+/// @brief The size of the checksum that ends a section, in bytes.
 constexpr std::size_t checksum_size = 4;
 
+/// @brief Gives the port a filter writes to.
+/// @param diagnostics The port given, or null.
+/// @return The port given, or one that writes nothing.
 std::shared_ptr<Diagnostics> required(std::shared_ptr<Diagnostics> diagnostics)
 {
     return diagnostics ? std::move(diagnostics) : std::make_shared<SilentDiagnostics>();

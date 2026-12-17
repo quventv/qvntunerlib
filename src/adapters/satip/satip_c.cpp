@@ -127,6 +127,7 @@ private:
 class CallbackStreams final : public application::MultiplexStreams {
 public:
     CallbackStreams(qvn_si_callbacks callbacks, std::size_t tuners, SatIpLastError& error) : callbacks_(callbacks), tuners_(tuners), error_(error) {}
+    /// @inheritdoc
     std::expected<application::MultiplexView, application::ChannelOpenError> open_multiplex(const domain::Multiplex& multiplex) override
     {
         CarrierWireWriter writer;
@@ -166,7 +167,9 @@ private:
 class CallbackReadings final : public application::SignalReadings {
 public:
     CallbackReadings(qvn_si_callbacks callbacks, std::size_t tuners) : callbacks_(callbacks), tuners_(tuners) {}
+    /// @inheritdoc
     std::size_t tuners() const noexcept override { return tuners_; }
+    /// @inheritdoc
     std::optional<application::SignalReading> read(std::size_t tuner) const override
     {
         if (tuner >= tuners_) { return std::nullopt; }

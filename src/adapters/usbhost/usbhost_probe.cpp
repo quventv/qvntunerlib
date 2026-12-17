@@ -12,9 +12,11 @@ using application::ProbeResult;
 using application::ProbeStep;
 using application::ProbeStepKind;
 
+/// @brief The site the lines of the probe name.
 constexpr std::string_view site = "usbhost.probe";
 
-// The platform this host is built for.
+/// @brief The platform this host is built for.
+// Chosen at build time.
 #if defined(_WIN32)
 constexpr application::PassportPlatform host_platform = application::PassportPlatform::windows;
 #elif defined(__APPLE__)
@@ -41,6 +43,9 @@ application::ReceptionSystem reception_of(application::DeliverySystem system, co
 }
 
 /// @brief Names the identity of the device from what the bridge told.
+/// @param description What the bridge said of its tuner.
+/// @param ordinal The position of the device in the inventory.
+/// @return The identity.
 application::DeviceIdentity identity_of(const BridgeDescription& description, std::size_t ordinal)
 {
     application::DeviceIdentity identity{.ordinal = ordinal, .vendor_id = std::nullopt, .product_id = std::nullopt,

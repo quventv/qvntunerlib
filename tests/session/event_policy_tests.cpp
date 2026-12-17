@@ -23,14 +23,23 @@ using qvn::session::SessionEventPolicy;
 
 namespace {
 
+/// @brief The queue of a session.
 using Queue = qvn::application::EventQueue<Event, SessionEventPolicy>;
 
+/// @brief Reads the shared cases.
+/// @return The cases.
 json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/tunerCases.json");
     return json::parse(file);
 }
 
+/// @brief Finds the value of an enumeration by its code.
+/// @tparam Enumeration The enumeration.
+/// @param code The code.
+/// @param all Every value.
+/// @return The value.
+/// @exception std::invalid_argument No value has the code.
 template <class Enumeration>
 Enumeration named(const std::string& code, std::initializer_list<Enumeration> all)
 {
@@ -40,6 +49,10 @@ Enumeration named(const std::string& code, std::initializer_list<Enumeration> al
     throw std::invalid_argument("the cases name a value this build does not know: " + code);
 }
 
+/// @brief Finds a change of a device by its code.
+/// @param code The code.
+/// @return The change.
+/// @exception std::invalid_argument No change has the code.
 DeviceChange change_of(const std::string& code)
 {
     if (code == "added") { return DeviceChange::added; }
@@ -48,6 +61,10 @@ DeviceChange change_of(const std::string& code)
     throw std::invalid_argument("the cases name a device change this build does not know: " + code);
 }
 
+/// @brief Finds a change of a lease by its code.
+/// @param code The code.
+/// @return The change.
+/// @exception std::invalid_argument No change has the code.
 LeaseChange lease_change_of(const std::string& code)
 {
     if (code == "taken") { return LeaseChange::taken; }
@@ -56,11 +73,19 @@ LeaseChange lease_change_of(const std::string& code)
     throw std::invalid_argument("the cases name a lease change this build does not know: " + code);
 }
 
+/// @brief Finds a state of a device by its code.
+/// @param code The code.
+/// @return The state.
+/// @exception std::invalid_argument No state has the code.
 DeviceState state_of(const std::string& code)
 {
     return named<DeviceState>(code, {DeviceState::ready, DeviceState::tuning, DeviceState::locked, DeviceState::removed, DeviceState::error});
 }
 
+/// @brief Finds the origin of a line-up by its code.
+/// @param code The code.
+/// @return The origin.
+/// @exception std::invalid_argument No origin has the code.
 LineupOrigin origin_of(const std::string& code)
 {
     if (code == "empty") { return LineupOrigin::empty; }
@@ -69,6 +94,10 @@ LineupOrigin origin_of(const std::string& code)
     throw std::invalid_argument("the cases name a line-up origin this build does not know: " + code);
 }
 
+/// @brief Finds a change of the guide by its code.
+/// @param code The code.
+/// @return The change.
+/// @exception std::invalid_argument No change has the code.
 GuideChange guide_change_of(const std::string& code)
 {
     if (code == "updated") { return GuideChange::updated; }
@@ -76,11 +105,19 @@ GuideChange guide_change_of(const std::string& code)
     throw std::invalid_argument("the cases name a guide change this build does not know: " + code);
 }
 
+/// @brief Finds a use of a tuner by its code.
+/// @param code The code.
+/// @return The use.
+/// @exception std::invalid_argument No use has the code.
 TunerUse use_of(const std::string& code)
 {
     return named<TunerUse>(code, {TunerUse::free, TunerUse::viewing, TunerUse::recording, TunerUse::scanning, TunerUse::refreshing, TunerUse::probing});
 }
 
+/// @brief Finds a kind of event by its code.
+/// @param code The code.
+/// @return The kind.
+/// @exception std::invalid_argument No kind has the code.
 EventKind kind_named(const std::string& code)
 {
     for (std::size_t index = 0; index < event_kind_count; ++index) {
@@ -89,7 +126,10 @@ EventKind kind_named(const std::string& code)
     throw std::invalid_argument("the cases name a kind this build does not know: " + code);
 }
 
-// Makes a case's event, with no number yet.
+/// @brief Makes the event a case states, with no number yet.
+/// @param stated The event as the case states it.
+/// @return The event.
+/// @exception std::invalid_argument The case states a kind this test does not make.
 Event event_of(const json& stated)
 {
     const std::string kind = stated.at("kind");
@@ -114,7 +154,9 @@ Event event_of(const json& stated)
     return event;
 }
 
-// Describes a queued event like a delivered one.
+/// @brief Describes a queued event the way a case describes a delivered one.
+/// @param event The event.
+/// @return The description.
 json described(const Event& event)
 {
     json shown{{"sequence", event.sequence}};
@@ -240,10 +282,15 @@ static_assert(std::variant_size_v<EventBody> == 8, "An alternative added to the 
 
 TEST_CASE("Each alternative of the events has its rule of replacement written down and read back", "[events][policy]")
 {
+    /// @brief Two events and whether the newer replaces the older.
     struct Row {
+        /// @brief What the row says, for the report.
         const char* what;
+        /// @brief The event in the queue.
         Event older;
+        /// @brief The event offered.
         Event newer;
+        /// @brief Whether the newer replaces the older.
         bool replaces;
     };
     const ScanEvent progress{false, 1, 40, 0, ScanOutcome::none};

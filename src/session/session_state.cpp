@@ -122,7 +122,6 @@ std::expected<void, Error> Session::State::start_guide_refresh()
     });
 }
 
-
 qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDepth depth)
 {
     const qvn::session::ValueMapping mapping;

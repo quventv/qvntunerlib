@@ -33,6 +33,8 @@ const application::TunerDevice* named_in(std::span<const application::TunerDevic
 }
 
 /// @brief Joins the names of delivery systems with commas, or says `none`.
+/// @param systems The systems.
+/// @return The text.
 std::string listed_systems(std::span<const application::DeliverySystem> systems)
 {
     if (systems.empty()) { return "none"; }
@@ -45,6 +47,10 @@ std::string listed_systems(std::span<const application::DeliverySystem> systems)
 }
 
 /// @brief Says that a tuner the person named receives nothing the plan asks for.
+/// @param device The tuner.
+/// @param needed The systems the plan asks for.
+/// @param quirks What is known of the tuners, or null.
+/// @return The sentence.
 std::string mismatch_of(const application::TunerDevice& device, std::span<const application::DeliverySystem> needed,
     const application::DeviceQuirkTable* quirks)
 {
@@ -53,6 +59,9 @@ std::string mismatch_of(const application::TunerDevice& device, std::span<const 
 }
 
 /// @brief Says that no listed tuner receives what the plan asks for, naming each with what it receives.
+/// @param refusal The refusal of the selection.
+/// @param quirks What is known of the tuners, or null.
+/// @return The sentence.
 std::string refusal_of(const application::DeviceRefusal& refusal, const application::DeviceQuirkTable* quirks)
 {
     std::string text = "No tuner receives what the plan asks for (" + listed_systems(refusal.needed) + "); the tuners found are ";

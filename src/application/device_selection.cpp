@@ -12,18 +12,22 @@ namespace {
 /// @brief Names the delivery system a multiplex is received with.
 class SystemOf final : public domain::MultiplexVisitor<DeliverySystem> {
 public:
+    /// @inheritdoc
     DeliverySystem visit(const domain::TerrestrialMultiplex& multiplex) override
     {
         return multiplex.generation() == domain::TerrestrialGeneration::second ? DeliverySystem::dvb_t2 : DeliverySystem::dvb_t;
     }
 
+    /// @inheritdoc
     DeliverySystem visit(const domain::CableMultiplex&) override { return DeliverySystem::dvb_c; }
 
+    /// @inheritdoc
     DeliverySystem visit(const domain::SatelliteMultiplex& multiplex) override
     {
         return multiplex.generation() == domain::SatelliteGeneration::second ? DeliverySystem::dvb_s2 : DeliverySystem::dvb_s;
     }
 
+    /// @inheritdoc
     DeliverySystem visit(const domain::AtscMultiplex&) override { return DeliverySystem::atsc; }
 };
 

@@ -22,6 +22,7 @@ inline constexpr std::int32_t first_generation = 0;
 /// @brief Writes every multiplex leaf to the fixed-width carrier boundary.
 class CarrierWireWriter final : public domain::MultiplexVisitor<qvn_native_carrier> {
 public:
+    /// @inheritdoc
     qvn_native_carrier visit(const domain::TerrestrialMultiplex& mux) override
     {
         return {mux.frequency().hertz(), mux.bandwidth_hertz(), 0, QVN_NATIVE_TERRESTRIAL,
@@ -29,17 +30,20 @@ public:
             mux.generation() == domain::TerrestrialGeneration::second ? second_generation : first_generation};
     }
 
+    /// @inheritdoc
     qvn_native_carrier visit(const domain::CableMultiplex& mux) override
     {
         return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_CABLE, no_pipe, 0, first_generation};
     }
 
+    /// @inheritdoc
     qvn_native_carrier visit(const domain::SatelliteMultiplex& mux) override
     {
         return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, no_pipe,
             wire_of(mux.polarisation()), mux.generation() == domain::SatelliteGeneration::second ? second_generation : first_generation};
     }
 
+    /// @inheritdoc
     qvn_native_carrier visit(const domain::AtscMultiplex& mux) override
     {
         return {mux.frequency().hertz(), 0, 0, QVN_NATIVE_ATSC, no_pipe, 0, first_generation};
@@ -47,6 +51,8 @@ public:
 
 private:
     /// @brief Gets the boundary value of a polarisation.
+    /// @param polarisation The polarisation.
+    /// @return The boundary value.
     [[nodiscard]] static int32_t wire_of(domain::Polarisation polarisation) noexcept
     {
         switch (polarisation) {
@@ -104,8 +110,15 @@ public:
     }
 
 private:
+    /// @brief Tells whether a generation field holds one of its two values.
+    /// @param field The field.
+    /// @return True for the first or the second generation.
     [[nodiscard]] static bool is_flag(int32_t field) noexcept { return field == first_generation || field == second_generation; }
 
+    /// @brief Reads a terrestrial carrier.
+    /// @param frequency The frequency.
+    /// @param value The fields.
+    /// @return The carrier, or the field that cannot describe it.
     [[nodiscard]] CarrierRead terrestrial(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         std::optional<domain::Plp> pipe;
@@ -122,6 +135,10 @@ private:
             value.second_generation == second_generation ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first);
     }
 
+    /// @brief Reads a cable carrier.
+    /// @param frequency The frequency.
+    /// @param value The fields.
+    /// @return The carrier, or the field that cannot describe it.
     [[nodiscard]] CarrierRead cable(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         if (value.symbol_rate == 0) { return std::unexpected(CarrierRefusal::symbol_rate); }
@@ -131,6 +148,10 @@ private:
         return std::make_shared<domain::CableMultiplex>(frequency, value.symbol_rate);
     }
 
+    /// @brief Reads a satellite carrier.
+    /// @param frequency The frequency.
+    /// @param value The fields.
+    /// @return The carrier, or the field that cannot describe it.
     [[nodiscard]] CarrierRead satellite(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != no_pipe || !is_flag(value.second_generation)) {
@@ -142,6 +163,10 @@ private:
             value.second_generation == second_generation ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
     }
 
+    /// @brief Reads an ATSC carrier.
+    /// @param frequency The frequency.
+    /// @param value The fields.
+    /// @return The carrier, or the field that cannot describe it.
     [[nodiscard]] CarrierRead atsc(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != no_pipe || value.polarisation != 0 || value.second_generation != first_generation) {
@@ -151,6 +176,8 @@ private:
     }
 
     /// @brief Reads the polarisation field, the one place a value the boundary does not name is refused.
+    /// @param field The field.
+    /// @return The polarisation, or CarrierRefusal::polarisation.
     [[nodiscard]] static std::expected<domain::Polarisation, CarrierRefusal> polarisation_of(int32_t field)
     {
         switch (static_cast<qvn_native_polarisation>(field)) {
@@ -170,4 +197,5 @@ private:
 {
     return CarrierWireReader().read(value);
 }
+
 } // namespace qvn::adapters

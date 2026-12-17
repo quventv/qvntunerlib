@@ -70,8 +70,11 @@ public:
     }
 
 private:
+    /// @brief The keys by stamp, so that the lowest stamp is the key used longest ago.
     std::map<std::uint64_t, Key> order_;
+    /// @brief The stamp of each key.
     std::map<Key, std::uint64_t> stamps_;
+    /// @brief The last stamp given.
     std::uint64_t stamp_ = 0;
 };
 

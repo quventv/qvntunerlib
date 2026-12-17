@@ -1,3 +1,5 @@
+#include <chrono>
+#include <cstddef>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -24,31 +26,41 @@ namespace {
 /// @brief Keeps what the telemetry was told.
 class Notices final : public application::Telemetry {
 public:
+    /// @brief One report.
     struct Notice {
+        /// @brief The level.
         application::TelemetryLevel level;
+        /// @brief The place the report came from.
         std::string site;
+        /// @brief The text.
         std::string message;
     };
 
+    /// @inheritdoc
     void report(application::TelemetryLevel level, std::string_view site, std::string_view message) override
     {
         if (refuse) { throw std::runtime_error("telemetry unavailable"); }
         notices.push_back({level, std::string(site), std::string(message)});
     }
 
+    /// @brief The reports, in order.
     std::vector<Notice> notices;
+    /// @brief Whether a report throws.
     bool refuse = false;
 };
 
 /// @brief Counts the failures it is told of.
 class Failures final : public application::LogFailureReporter {
 public:
+    /// @inheritdoc
     void record() noexcept override { ++count; }
+    /// @brief How many failures were told.
     unsigned count = 0;
 };
 
 /// @brief Wires a logger to a text stream, so a case reads what was written.
 struct Fixture {
+    /// @brief Wires the logger, the notices and the diagnostics.
     Fixture() : sink(std::make_shared<spdlog::sinks::ostream_sink_mt>(output)), logger(std::make_shared<spdlog::logger>("fixture", sink)),
         failures(std::make_shared<Failures>()), diagnostics(logger, notices, failures)
     {
@@ -56,11 +68,17 @@ struct Fixture {
         logger->set_level(spdlog::level::trace);
     }
 
+    /// @brief What the logger wrote.
     std::ostringstream output;
+    /// @brief The sink over the stream.
     std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink;
+    /// @brief The logger.
     std::shared_ptr<spdlog::logger> logger;
+    /// @brief The telemetry.
     Notices notices;
+    /// @brief The failures told.
     std::shared_ptr<Failures> failures;
+    /// @brief The diagnostics under test.
     host::LoggerDiagnostics diagnostics;
 };
 
@@ -110,6 +128,7 @@ TEST_CASE("A sink that throws reaches the error handler of the logger and the ca
     CHECK(failing->attempts() == 1);
     CHECK(failures->count == 1);
 }
+
 TEST_CASE("A telemetry that throws is reported as a failure and the call returns", "[host][diagnostics]")
 {
     Fixture fixture;

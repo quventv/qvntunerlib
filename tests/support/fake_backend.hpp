@@ -4,7 +4,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -19,12 +21,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/lineup_persistence.hpp"
-#include "device_passport_fixtures.hpp"
-#include "recording_diagnostics.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/telemetry.hpp"
 #include "application/tuner_backend.hpp"
+#include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
+#include "recording_diagnostics.hpp"
 #include "session/session_access.hpp"
 
 namespace qvn::testing {
@@ -95,8 +97,11 @@ struct FakeBackendState {
 /// @brief A tuner that locks to the frequencies a case names and reads the services it names.
 class FakeTuner final : public application::Tuner {
 public:
+    /// @brief Takes the state.
+    /// @param state What the fake shares with the case.
     explicit FakeTuner(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
 
+    /// @inheritdoc
     std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver*) override
     {
         if (state_->tune_busy) { return std::unexpected(application::TunerError::busy); }
@@ -107,6 +112,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override
     {
         const std::scoped_lock lock(state_->mutex);
@@ -115,16 +121,23 @@ public:
     }
 
 private:
+    /// @brief What the tuner shares with the case.
     std::shared_ptr<FakeBackendState> state_;
+    /// @brief Whether the last tune locked.
     bool locked_ = false;
 };
 
 /// @brief A stream that publishes where a case can reach it.
 class FakeStream final : public application::MultiplexStream {
 public:
+    /// @brief Takes the state and the fan-out.
+    /// @param state What the fake shares with the case.
+    /// @param packets Where the stream publishes.
     FakeStream(std::shared_ptr<FakeBackendState> state, application::PacketFanOut& packets) : state_(std::move(state)), packets_(packets) {}
+    /// @brief Stops the stream.
     ~FakeStream() override { stop(); }
 
+    /// @inheritdoc
     std::expected<void, application::TunerError> start(const domain::Multiplex&) override
     {
         raise(state_->start_fault);
@@ -133,6 +146,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     void stop() noexcept override
     {
         if (started_) {
@@ -143,16 +157,22 @@ public:
     }
 
 private:
+    /// @brief What the stream shares with the case.
     std::shared_ptr<FakeBackendState> state_;
+    /// @brief Where the stream publishes.
     application::PacketFanOut& packets_;
+    /// @brief Whether the stream started.
     bool started_ = false;
 };
 
 /// @brief Keeps every byte of its multiplex.
 class KeepAll final : public application::ServiceFilter {
 public:
+    /// @brief Takes the state.
+    /// @param state What the fake shares with the case.
     explicit KeepAll(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
 
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override
     {
         raise(state_->filter_run_fault);
@@ -160,17 +180,23 @@ public:
     }
 
 private:
+    /// @brief What the filter shares with the case.
     std::shared_ptr<FakeBackendState> state_;
 };
 
+/// @brief Makes the streams and filters of the fake backend.
 class FakeFactory final : public application::ReceptionFactory {
 public:
+    /// @brief Takes the state.
+    /// @param state What the fake shares with the case.
     explicit FakeFactory(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+    /// @inheritdoc
     std::unique_ptr<application::MultiplexStream> stream(std::size_t, application::PacketFanOut& packets) override
     {
         raise(state_->stream_fault);
         return std::make_unique<FakeStream>(state_, packets);
     }
+    /// @inheritdoc
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override
     {
         raise(state_->filter_fault);
@@ -178,12 +204,17 @@ public:
     }
 
 private:
+    /// @brief What the factory shares with the case.
     std::shared_ptr<FakeBackendState> state_;
 };
 
+/// @brief Lists the devices the case names.
 class FakeInventory final : public application::DeviceInventory {
 public:
+    /// @brief Takes the state.
+    /// @param state What the fake shares with the case.
     explicit FakeInventory(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+    /// @inheritdoc
     std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         const std::scoped_lock lock(state_->mutex);
@@ -193,19 +224,26 @@ public:
     }
 
 private:
+    /// @brief What the inventory shares with the case.
     std::shared_ptr<FakeBackendState> state_;
 };
 
 /// @brief A backend with a number of tuners whose behaviour the case sets through its state.
 class FakeBackend final : public application::TunerBackend {
 public:
+    /// @brief Takes the number of tuners and the state.
+    /// @param tuners The number of tuners.
+    /// @param state What the fake shares with the case.
     FakeBackend(std::size_t tuners, std::shared_ptr<FakeBackendState> state) : tuners_(tuners), state_(std::move(state)) {}
+    /// @inheritdoc
     [[nodiscard]] std::size_t tuners() const override
     {
         raise(state_->tuners_fault);
         return tuners_;
     }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override
     {
         raise(state_->reception_fault);
@@ -213,24 +251,33 @@ public:
         state_->time = &parts.time;
         return std::make_unique<FakeFactory>(state_);
     }
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
 
 private:
+    /// @brief The number of tuners.
     std::size_t tuners_;
+    /// @brief What the backend shares with the case.
     std::shared_ptr<FakeBackendState> state_;
 };
 
 /// @brief Restores the channels a case names and keeps what a scan saves.
 class FakePersistence final : public application::LineupPersistence {
 public:
+    /// @brief Takes the channels to restore.
+    /// @param restored The channels.
     explicit FakePersistence(std::vector<application::Channel> restored = {}) : restored_(std::move(restored)) {}
+    /// @inheritdoc
     std::vector<application::Channel> load() noexcept override { return restored_; }
+    /// @inheritdoc
     std::expected<void, std::string_view> save(std::span<const application::Channel>) noexcept override
     {
         ++saved;
         return {};
     }
+    /// @inheritdoc
     [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_; }
+    /// @inheritdoc
     std::expected<std::uint64_t, application::ScanGenerationError> begin_scan(std::span<const application::Channel>) noexcept override
     {
         return ++generation_;
@@ -240,13 +287,16 @@ public:
     std::atomic<unsigned> saved{0};
 
 private:
+    /// @brief The channels to restore.
     std::vector<application::Channel> restored_;
+    /// @brief The generation of the snapshot.
     std::atomic<std::uint64_t> generation_{0};
 };
 
 /// @brief A probe that reads nothing but the device it is given, as its model and identifiers.
 class EchoProbe final : public application::DeviceCapabilityProbe {
 public:
+    /// @inheritdoc
     std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
     {
         auto passport = bare_passport();
@@ -258,15 +308,21 @@ public:
     }
 };
 
+/// @brief Takes the reports and keeps none.
 class QuietTelemetry final : public application::Telemetry {
 public:
+    /// @inheritdoc
     void report(application::TelemetryLevel, std::string_view, std::string_view) override {}
 };
 
+/// @brief Gives lease identifiers that count up.
 class CountingIds final : public application::RecordingLeaseIds {
 public:
+    /// @brief Takes the state.
+    /// @param state What the fake shares with the case.
     explicit CountingIds(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
 
+    /// @inheritdoc
     std::optional<std::array<std::uint8_t, 16>> next() override
     {
         raise(state_->ids_fault);
@@ -276,7 +332,9 @@ public:
     }
 
 private:
+    /// @brief What the source shares with the case.
     std::shared_ptr<FakeBackendState> state_;
+    /// @brief The last identifier given.
     std::uint8_t counter_ = 0;
 };
 
@@ -286,6 +344,7 @@ private:
 /// @param tuners The number of tuners.
 /// @param table The text of the plan table.
 /// @param clock The monotonic clock of the session, the system one unless a case moves a clock by hand.
+/// @return The dependencies.
 inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeBackendState>& state, std::vector<application::Channel> restored = {},
     std::size_t tuners = 1, std::string_view table = "one terrestrial 546000000/8000000*1\n",
     std::shared_ptr<const application::SteadyClock> clock = std::make_shared<const application::SystemSteadyClock>())
@@ -302,6 +361,7 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
         .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::move(clock)),
         .wall = NotNull<std::shared_ptr<const application::WallClock>>(state->wall)};
 }
+
 /// @brief Opens a session over dependencies, and stops the case when that fails.
 /// @param dependencies What the session is made from.
 /// @param options The options of the session.

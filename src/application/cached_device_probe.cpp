@@ -8,6 +8,8 @@ namespace qvn::application {
 namespace {
 
 /// @brief Tells whether every step of a passport ended without failing.
+/// @param passport The passport.
+/// @return True when no step failed.
 bool whole(const DevicePassport& passport) noexcept
 {
     return std::ranges::none_of(passport.steps, [](const ProbeStep& each) { return each.result == ProbeResult::failed; });
@@ -16,6 +18,8 @@ bool whole(const DevicePassport& passport) noexcept
 /// @brief Tells whether a passport will say the same later.
 /// @details A Linux frontend states the scale of its statistics only after its first lock, so the statistics step of a Linux
 /// passport read before it has to end well to be trusted.
+/// @param passport The passport.
+/// @return True when it will say the same later.
 bool settled(const DevicePassport& passport) noexcept
 {
     if (passport.platform != PassportPlatform::linux_dvb) { return true; }

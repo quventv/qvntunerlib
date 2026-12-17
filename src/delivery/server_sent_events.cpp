@@ -8,11 +8,17 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief Tells whether a character ends a line.
+/// @param letter The character.
+/// @return True for a line feed or a carriage return.
 bool is_line_end(char letter) noexcept
 {
     return letter == '\n' || letter == '\r';
 }
 
+/// @brief Appends the data of an event as one `data:` field for each line.
+/// @param frame The frame being written.
+/// @param data The data; a line ends at a line feed, a carriage return or both.
 void append_data_lines(std::string& frame, std::string_view data)
 {
     std::size_t start = 0;

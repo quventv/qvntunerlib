@@ -75,14 +75,21 @@ struct SessionObservation {
     /// @return One entry for each tuner.
     [[nodiscard]] std::vector<qvntuner::TunerOccupancy> tuners() const;
 
+    /// @brief Takes the lines of the observation.
     std::shared_ptr<application::Diagnostics> diagnostics;
+    /// @brief The devices at positions that do not change.
     application::DeviceDirectory directory;
+    /// @brief The bus the events go through.
     SessionEventBus event_bus;
+    /// @brief Carries what the directory learns to the bus.
     StreamRelay relay;
+    /// @brief Reads what holds each tuner.
     application::TunerUsageReader usage;
+    /// @brief Starts and stops the signal probe.
     application::SignalProbe probes;
+    /// @brief The readings of the tuners, those of the probe included.
     application::ProbedReadings probed;
-    // Declared last: stopped before the members it reads.
+    /// @brief Reads the session and publishes what changed; declared last, so it is stopped before the members it reads.
     ActivityWatcher watcher;
 };
 

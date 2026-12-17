@@ -13,6 +13,9 @@ namespace {
 
 using application::TunerError;
 
+/// @brief Takes the zeros off the end of a decimal number and the point when nothing follows it.
+/// @param value A number written with a point and a fraction.
+/// @return The shortest text that reads as the same number.
 [[nodiscard]] std::string trim_fraction(std::string value)
 {
     while (value.back() == '0') {

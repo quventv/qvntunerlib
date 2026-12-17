@@ -1,22 +1,30 @@
-#include "../support/eventually.hpp"
-#include "../support/quiet_parts.hpp"
-#include "../support/recording_telemetry.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <format>
 #include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
-#include "adapters/packetinput/packet_input.hpp"
-#include "refusal.hpp"
+#include "../support/eventually.hpp"
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
 #include "../support/simulated_steady_clock.hpp"
+#include "adapters/packetinput/packet_input.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "refusal.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -29,40 +37,63 @@ std::shared_ptr<application::Diagnostics> silent()
     return std::make_shared<application::SilentDiagnostics>();
 }
 
+/// @brief Counts the batches of events it reads and fails when told to.
 class Events final : public application::EventReading {
 public:
+    /// @brief Takes the count and whether a read fails.
+    /// @param batches The count of batches read.
+    /// @param fail `true` to throw from a read.
     Events(std::atomic<unsigned>& batches, bool fail) : batches_(batches), fail_(fail) {}
+    /// @inheritdoc
     void read(std::span<const std::uint8_t>) override
     {
         ++batches_;
         if (fail_) { throw std::runtime_error("Guide reader failed"); }
     }
+
 private:
+    /// @brief The count of batches read.
     std::atomic<unsigned>& batches_;
+    /// @brief Whether a read fails.
     const bool fail_;
 };
 
+/// @brief A decoder that finds no service and reads events through `Events`.
 class Decoder final : public application::MultiplexDecoding {
 public:
+    /// @inheritdoc
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
+    /// @inheritdoc
     std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override
     {
         return std::make_unique<Events>(batches, fail);
     }
+    /// @inheritdoc
     std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t>) const override
     {
         return std::unexpected(application::TunerError::no_signal);
     }
+    /// @brief How many batches of events were read.
     mutable std::atomic<unsigned> batches{0};
+    /// @brief Whether reading events fails.
     bool fail = false;
 };
 
+/// @brief A session that gives a batch of one packet, then a batch of two, then nothing.
 class Session final {
 public:
+    /// @brief Takes the arguments of a session and keeps none.
     Session(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) {}
+    /// @brief Starts the session.
+    /// @return Success.
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
+    /// @brief Stops the session.
     void stop() {}
+    /// @brief Reads the signal.
+    /// @return A locked signal.
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
+    /// @brief Reads the packets that arrived.
+    /// @return The batch of this read.
     std::span<const std::uint8_t> packets()
     {
         ++reads_;
@@ -76,8 +107,11 @@ public:
         }
         return {};
     }
+
 private:
+    /// @brief How many reads were made.
     unsigned reads_ = 0;
+    /// @brief The packets of a batch.
     std::array<std::uint8_t, 376> bytes_{};
 };
 
@@ -86,6 +120,7 @@ static_assert(adapters::PacketInputSession<Session>);
 /// @brief Delivers one batch of three packets of one identifier, the second flagged as an error, then silence.
 class FlaggedSession final {
 public:
+    /// @brief Takes the arguments of a session and writes the three packets.
     FlaggedSession(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&)
     {
         for (std::size_t packet = 0; packet < 3; ++packet) {
@@ -97,12 +132,22 @@ public:
             head[3] = static_cast<std::uint8_t>(0x10 | (packet == 1 ? 7 : packet / 2));
         }
     }
+    /// @brief Starts the session.
+    /// @return Success.
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
+    /// @brief Stops the session.
     void stop() {}
+    /// @brief Reads the signal.
+    /// @return A locked signal.
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
+    /// @brief Reads the packets that arrived.
+    /// @return The three packets at the first read, then nothing.
     std::span<const std::uint8_t> packets() { return ++reads_ == 1 ? std::span<const std::uint8_t>(bytes_) : std::span<const std::uint8_t>{}; }
+
 private:
+    /// @brief How many reads were made.
     unsigned reads_ = 0;
+    /// @brief The packets.
     std::array<std::uint8_t, 3 * 188> bytes_{};
 };
 
@@ -111,30 +156,47 @@ static_assert(adapters::PacketInputSession<FlaggedSession>);
 /// @brief Counts how a reception ended and keeps its last failure.
 class StreamOutcome final : public application::StreamDiagnostic {
 public:
+    /// @inheritdoc
     void ended() noexcept override { ++normal; }
+    /// @inheritdoc
     void failed(application::TunerError reason, std::string_view detail) noexcept override { last = reason; cause = std::string(detail); ++failures; }
-    /// What the fault said; read after the reception has been stopped.
+    /// @brief What the fault said; read after the reception has been stopped.
     std::string cause;
-    std::atomic<unsigned> normal{0}, failures{0};
-    // No case ends cancelled: the value marks no failure reported.
+    /// @brief How many receptions ended normally.
+    std::atomic<unsigned> normal{0};
+    /// @brief How many receptions failed.
+    std::atomic<unsigned> failures{0};
+    /// @brief The last failure; cancelled marks none reported, as no case ends cancelled.
     std::atomic<application::TunerError> last{application::TunerError::cancelled};
 };
 
 /// @brief Stays locked and delivers one batch, thirty silent reads, one batch, then silence.
 class FadingSession final {
 public:
+    /// @brief Takes the arguments of a session and fills the batch.
     FadingSession(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) { bytes_.fill(0x47); }
+    /// @brief Starts the session.
+    /// @return Success.
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
+    /// @brief Stops the session.
     void stop() {}
+    /// @brief Reads the signal.
+    /// @return A locked signal.
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
+    /// @brief Reads the packets that arrived.
+    /// @return The batch at the first read and the thirty-second, nothing otherwise.
     std::span<const std::uint8_t> packets()
     {
         ++reads_;
         return reads_ == 1 || reads_ == 32 ? std::span<const std::uint8_t>(bytes_) : std::span<const std::uint8_t>{};
     }
+    /// @brief The size of a batch.
     static constexpr std::size_t batch = 188 * 500;
+
 private:
+    /// @brief How many reads were made.
     unsigned reads_ = 0;
+    /// @brief The packets of a batch.
     std::array<std::uint8_t, batch> bytes_{};
 };
 
@@ -142,21 +204,216 @@ static_assert(adapters::PacketInputSession<FadingSession>);
 
 /// @brief Holds what a reception case composes around its stream.
 struct ReceptionRig {
+    /// @brief The decoder.
     std::shared_ptr<Decoder> decoder = std::make_shared<Decoder>();
+    /// @brief What the receptions ended with.
     std::shared_ptr<StreamOutcome> outcome = std::make_shared<StreamOutcome>();
+    /// @brief Takes the telemetry of the guide.
     qvn::testing::RecordingTelemetry telemetry;
+    /// @brief The guide.
     application::GuideStore guide{1, telemetry};
+    /// @brief The signal board.
     application::SignalBoard board{1};
+    /// @brief The parts a reception takes.
     qvn::testing::QuietParts quiet{guide, board};
 
     /// @brief Makes the request of a source whose patience is its lock wait.
+    /// @param source The source.
+    /// @param patience The lock wait.
+    /// @return The request.
     [[nodiscard]] application::BackendRequest request(std::string source, std::chrono::milliseconds patience) const
     {
         return application::BackendRequest{silent(), std::move(source), patience, decoder, outcome};
     }
 };
 
+/// @brief A session that behaves as its source names, on the clock of the case.
+class ScriptedSession final {
+public:
+    /// @brief Takes the script the source names.
+    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds, application::Diagnostics&) : script_(std::move(source)) {}
+    /// @brief Starts the session.
+    /// @return Success, or busy for the script that names it.
+    std::expected<void, application::TunerError> start(const domain::Multiplex&)
+    {
+        if (script_ == "busy") {
+            return std::unexpected(application::TunerError::busy);
+        }
+        bytes_.fill(0x47);
+        for (std::size_t at = 1; script_ == "flagged" && at < bytes_.size(); at += 188) { bytes_[at] = 0xC7; }
+        return {};
+    }
+    /// @brief Stops the session.
+    void stop() {}
+    /// @brief Reads the signal.
+    /// @return The reading the script gives, or gone.
+    std::expected<application::SignalReading, application::TunerError> signal()
+    {
+        ++signals_;
+        if ((script_ == "recover" && signals_ == 1) || (script_ == "lost" && signals_ > 1) ||
+            (script_ == "lost-after-decode" && delivered_)) {
+            return std::unexpected(application::TunerError::gone);
+        }
+        return application::SignalReading{!(script_ == "unlocked-after-decode" && delivered_), {}, {}};
+    }
+    /// @brief Reads the packets that arrived.
+    /// @return The batch the script gives.
+    std::span<const std::uint8_t> packets()
+    {
+        ++reads;
+        if (script_ == "misaligned") {
+            return std::span(bytes_).first(189);
+        }
+        if (script_ == "silent" || script_ == "lost" || (script_ == "recover" && (signals_ < 2 || delivered_))) {
+            return {};
+        }
+        if (script_ == "blocking") {
+            clock->advance(5ms);
+            return {};
+        }
+        delivered_ = true;
+        // A read with packets takes a millisecond.
+        clock->advance(1ms);
+        if (script_ == "trickle") {
+            return std::span(bytes_).first(188);
+        }
+        return bytes_;
+    }
+    /// @brief How many reads were made by every scripted session.
+    inline static std::atomic<unsigned> reads{0};
+    /// @brief The clock the reads of every scripted session move; `ScriptedTime` sets it for the length of a case.
+    inline static std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock;
+
+private:
+    /// @brief The script.
+    std::string script_;
+    /// @brief How many times the signal was read.
+    unsigned signals_ = 0;
+    /// @brief Whether a batch was given.
+    bool delivered_ = false;
+    /// @brief The packets of a batch.
+    std::array<std::uint8_t, 188 * 500> bytes_{};
+};
+
+/// @brief Gives the scripted sessions a clock for the length of a case.
+class ScriptedTime final {
+public:
+    /// @brief Sets the clock of the scripted sessions.
+    ScriptedTime() { ScriptedSession::clock = clock_; }
+    /// @brief Clears the clock.
+    ~ScriptedTime() { ScriptedSession::clock.reset(); }
+    ScriptedTime(const ScriptedTime&) = delete;
+    ScriptedTime& operator=(const ScriptedTime&) = delete;
+
+    /// @brief Makes the timing of a packet input that waits on the clock of the case.
+    /// @param window How long a scan reads.
+    /// @param decode_interval How often a scan decodes.
+    /// @param signal_interval How often the signal is read.
+    /// @param idle_pause How long a read that gives nothing waits.
+    /// @return The timing.
+    [[nodiscard]] adapters::PacketInputTiming timing(std::chrono::milliseconds window, std::chrono::milliseconds decode_interval,
+        std::chrono::milliseconds signal_interval, std::chrono::milliseconds idle_pause) const
+    {
+        return {window, decode_interval, signal_interval, idle_pause, clock_};
+    }
+
+    /// @brief Gets the clock of the case.
+    /// @return The clock.
+    [[nodiscard]] const qvn::testing::SimulatedSteadyClock& clock() const noexcept { return *clock_; }
+
+private:
+    /// @brief The clock of the case.
+    std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock_ = std::make_shared<qvn::testing::SimulatedSteadyClock>();
+};
+
+/// @brief A decoder that finds the services its mode names and counts what it was given.
+class ScanDecoder final : public application::MultiplexDecoding {
+public:
+    /// @brief What the decoder finds in the bytes.
+    enum class Mode {
+        /// @brief No service table.
+        absent,
+        /// @brief One service without a programme map.
+        found,
+        /// @brief A service table that holds no service.
+        empty,
+        /// @brief An empty table first, then a failure.
+        empty_then_failed,
+        /// @brief One service with its programme map.
+        mapped,
+        /// @brief One service whose map comes from the second decoding.
+        mapped_later,
+        /// @brief A service at the first decoding, another at the third, and a failure at each other.
+        failing_between,
+        /// @brief No service table before the third decoding, which finds a mapped service.
+        named_later
+    };
+    /// @brief Takes the mode.
+    /// @param mode The mode.
+    explicit ScanDecoder(Mode mode) : mode_(mode) {}
+    /// @brief Changes what the next carrier decodes to, as a plan of carriers that differ.
+    /// @param mode The mode.
+    void use(Mode mode) { mode_ = mode; calls = 0; }
+    /// @inheritdoc
+    std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
+    /// @inheritdoc
+    std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override { return {}; }
+    /// @inheritdoc
+    std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t> bytes) const override
+    {
+        greatest = std::max(greatest, bytes.size());
+        ++calls;
+        if (bytes.size() == std::size_t{188} * 100'000) { ++at_cap; }
+        if (mode_ == Mode::empty || (mode_ == Mode::empty_then_failed && calls == 1)) {
+            return std::vector<application::ScannedService>{};
+        }
+        if (mode_ == Mode::empty_then_failed) { return std::unexpected(application::TunerError::failed); }
+        if (mode_ == Mode::failing_between && calls != 1 && calls != 3) {
+            ++failures;
+            return std::unexpected(application::TunerError::failed);
+        }
+        if (mode_ == Mode::failing_between && calls == 3) {
+            return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(4), {}, "Later"}};
+        }
+        if ((mode_ == Mode::found || mode_ == Mode::failing_between) && !bytes.empty()) {
+            return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(3), {}, "Found"}};
+        }
+        if (mode_ == Mode::named_later && calls < 3) { return std::unexpected(application::TunerError::no_signal); }
+        if ((mode_ == Mode::mapped || mode_ == Mode::mapped_later || mode_ == Mode::named_later) && !bytes.empty()) {
+            application::ScannedService found{1, 2, domain::ServiceId(3), {}, "Found"};
+            if (mode_ == Mode::mapped || calls > 1) { found.details.components.emplace(); }
+            return std::vector<application::ScannedService>{found};
+        }
+        return std::unexpected(application::TunerError::no_signal);
+    }
+    /// @brief The most bytes a decoding was given.
+    mutable std::size_t greatest = 0;
+    /// @brief How many decodings were made.
+    mutable unsigned calls = 0;
+    /// @brief How many decodings were given the most bytes a scan holds.
+    mutable unsigned at_cap = 0;
+    /// @brief How many decodings failed.
+    mutable unsigned failures = 0;
+
+private:
+    /// @brief The mode.
+    Mode mode_;
+};
+
+/// @brief The carrier every scan case tunes.
+const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000));
+
+/// @brief Counts the lines a port recorded that hold a text.
+/// @param diagnostics The port.
+/// @param text The text.
+/// @return The number of lines.
+std::size_t told(const qvn::testing::RecordingDiagnostics& diagnostics, std::string_view text)
+{
+    const auto lines = diagnostics.lines();
+    return static_cast<std::size_t>(std::ranges::count_if(lines, [&](const auto& line) { return line.message.contains(text); }));
 }
+
+} // namespace
 
 TEST_CASE("A packet input does not send a corrupt batch to the decoder or a viewer")
 {
@@ -224,136 +481,6 @@ TEST_CASE("A packet input without decoding refuses before it starts the session"
     adapters::PacketInputTuner<Session> tuner(request, 0);
     CHECK(tuner.tune(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000)), nullptr).error() == application::TunerError::failed);
     CHECK(tuner.read_services().error() == application::TunerError::failed);
-}
-
-namespace {
-
-class ScriptedSession final {
-public:
-    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds, application::Diagnostics&) : script_(std::move(source)) {}
-    std::expected<void, application::TunerError> start(const domain::Multiplex&)
-    {
-        if (script_ == "busy") {
-            return std::unexpected(application::TunerError::busy);
-        }
-        bytes_.fill(0x47);
-        for (std::size_t at = 1; script_ == "flagged" && at < bytes_.size(); at += 188) { bytes_[at] = 0xC7; }
-        return {};
-    }
-    void stop() {}
-    std::expected<application::SignalReading, application::TunerError> signal()
-    {
-        ++signals_;
-        if ((script_ == "recover" && signals_ == 1) || (script_ == "lost" && signals_ > 1) ||
-            (script_ == "lost-after-decode" && delivered_)) {
-            return std::unexpected(application::TunerError::gone);
-        }
-        return application::SignalReading{!(script_ == "unlocked-after-decode" && delivered_), {}, {}};
-    }
-    std::span<const std::uint8_t> packets()
-    {
-        ++reads;
-        if (script_ == "misaligned") {
-            return std::span(bytes_).first(189);
-        }
-        if (script_ == "silent" || script_ == "lost" || (script_ == "recover" && (signals_ < 2 || delivered_))) {
-            return {};
-        }
-        if (script_ == "blocking") {
-            clock->advance(5ms);
-            return {};
-        }
-        delivered_ = true;
-        // A read with packets takes a millisecond.
-        clock->advance(1ms);
-        if (script_ == "trickle") {
-            return std::span(bytes_).first(188);
-        }
-        return bytes_;
-    }
-    inline static std::atomic<unsigned> reads{0};
-    /// The clock the reads of every scripted session move; `ScriptedTime` sets it for the length of a case.
-    inline static std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock;
-private:
-    std::string script_;
-    unsigned signals_ = 0;
-    bool delivered_ = false;
-    std::array<std::uint8_t, 188 * 500> bytes_{};
-};
-
-class ScriptedTime final {
-public:
-    ScriptedTime() { ScriptedSession::clock = clock_; }
-    ~ScriptedTime() { ScriptedSession::clock.reset(); }
-    ScriptedTime(const ScriptedTime&) = delete;
-    ScriptedTime& operator=(const ScriptedTime&) = delete;
-
-    /// @brief Makes the timing of a packet input that waits on the clock of the case.
-    [[nodiscard]] adapters::PacketInputTiming timing(std::chrono::milliseconds window, std::chrono::milliseconds decode_interval,
-        std::chrono::milliseconds signal_interval, std::chrono::milliseconds idle_pause) const
-    {
-        return {window, decode_interval, signal_interval, idle_pause, clock_};
-    }
-
-    /// @brief Gets the clock of the case.
-    [[nodiscard]] const qvn::testing::SimulatedSteadyClock& clock() const noexcept { return *clock_; }
-
-private:
-    std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock_ = std::make_shared<qvn::testing::SimulatedSteadyClock>();
-};
-
-class ScanDecoder final : public application::MultiplexDecoding {
-public:
-    enum class Mode { absent, found, empty, empty_then_failed, mapped, mapped_later, failing_between, named_later };
-    explicit ScanDecoder(Mode mode) : mode_(mode) {}
-    /// Changes what the next carrier decodes to, as a plan of carriers that differ.
-    void use(Mode mode) { mode_ = mode; calls = 0; }
-    std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
-    std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override { return {}; }
-    std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t> bytes) const override
-    {
-        greatest = std::max(greatest, bytes.size());
-        ++calls;
-        if (bytes.size() == std::size_t{188} * 100'000) { ++at_cap; }
-        if (mode_ == Mode::empty || (mode_ == Mode::empty_then_failed && calls == 1)) {
-            return std::vector<application::ScannedService>{};
-        }
-        if (mode_ == Mode::empty_then_failed) { return std::unexpected(application::TunerError::failed); }
-        if (mode_ == Mode::failing_between && calls != 1 && calls != 3) {
-            ++failures;
-            return std::unexpected(application::TunerError::failed);
-        }
-        if (mode_ == Mode::failing_between && calls == 3) {
-            return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(4), {}, "Later"}};
-        }
-        if ((mode_ == Mode::found || mode_ == Mode::failing_between) && !bytes.empty()) {
-            return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(3), {}, "Found"}};
-        }
-        if (mode_ == Mode::named_later && calls < 3) { return std::unexpected(application::TunerError::no_signal); }
-        if ((mode_ == Mode::mapped || mode_ == Mode::mapped_later || mode_ == Mode::named_later) && !bytes.empty()) {
-            application::ScannedService found{1, 2, domain::ServiceId(3), {}, "Found"};
-            if (mode_ == Mode::mapped || calls > 1) { found.details.components.emplace(); }
-            return std::vector<application::ScannedService>{found};
-        }
-        return std::unexpected(application::TunerError::no_signal);
-    }
-    mutable std::size_t greatest = 0;
-    mutable unsigned calls = 0;
-    mutable unsigned at_cap = 0;
-    mutable unsigned failures = 0;
-private:
-    Mode mode_;
-};
-
-const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000));
-
-}
-
-/// @brief Counts the lines a port recorded that hold a text.
-static std::size_t told(const qvn::testing::RecordingDiagnostics& diagnostics, std::string_view text)
-{
-    const auto lines = diagnostics.lines();
-    return static_cast<std::size_t>(std::ranges::count_if(lines, [&](const auto& line) { return line.message.contains(text); }));
 }
 
 TEST_CASE("A scan and a reception that drop batches say so and keep their results")
@@ -529,7 +656,15 @@ TEST_CASE("A carrier without signal or without packets says nothing of a missing
 TEST_CASE("Packets that came before another failure do not turn it into a missing service table")
 {
     const ScriptedTime time;
-    struct Case { std::string script; ScanDecoder::Mode mode; application::TunerError refusal; };
+    /// @brief A script, what the decoder finds and the refusal expected.
+    struct Case {
+        /// @brief The script.
+        std::string script;
+        /// @brief What the decoder finds.
+        ScanDecoder::Mode mode;
+        /// @brief The refusal expected.
+        application::TunerError refusal;
+    };
     for (const auto& [script, mode, refusal] : {Case{"lost-after-decode", ScanDecoder::Mode::absent, application::TunerError::gone},
         Case{"trickle", ScanDecoder::Mode::empty_then_failed, application::TunerError::failed}}) {
         INFO(script);
@@ -550,7 +685,19 @@ TEST_CASE("Packets that came before another failure do not turn it into a missin
 TEST_CASE("A scan says what ended it, how long it took and when its services and their programme maps appeared")
 {
     const ScriptedTime time;
-    struct Case { ScanDecoder::Mode mode; std::chrono::milliseconds window; std::string_view ended; std::string_view counted; bool timed = true; };
+    /// @brief A mode, a window and what the report of the scan must say.
+    struct Case {
+        /// @brief What the decoder finds.
+        ScanDecoder::Mode mode;
+        /// @brief How long the scan reads.
+        std::chrono::milliseconds window;
+        /// @brief What ended the scan.
+        std::string_view ended;
+        /// @brief The counts the report holds.
+        std::string_view counted;
+        /// @brief Whether the report holds the time of the first service.
+        bool timed = true;
+    };
     for (const auto& [mode, window, ended, counted, timed] : {Case{ScanDecoder::Mode::mapped, 10s, "mapped", "1 services, 1 with a programme map"}, Case{ScanDecoder::Mode::mapped_later, 10s, "mapped", "1 services, 1 with a programme map"},
         Case{ScanDecoder::Mode::found, 40ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 40ms, "window", "0 services, 0 with a programme map", false}}) {
         INFO(static_cast<int>(mode));
@@ -575,7 +722,13 @@ TEST_CASE("A scan says what ended it, how long it took and when its services and
 TEST_CASE("A scan of one carrier that ends with services and no programme map warns when its tuner ends, and one that maps them or finds none says nothing")
 {
     const ScriptedTime time;
-    struct Case { ScanDecoder::Mode mode; unsigned warnings; };
+    /// @brief A mode and how many warnings its scan leaves.
+    struct Case {
+        /// @brief What the decoder finds.
+        ScanDecoder::Mode mode;
+        /// @brief The warnings expected.
+        unsigned warnings;
+    };
     for (const auto& [mode, warnings] : {Case{ScanDecoder::Mode::found, 1}, Case{ScanDecoder::Mode::mapped, 0}, Case{ScanDecoder::Mode::mapped_later, 0},
         Case{ScanDecoder::Mode::empty, 0}, Case{ScanDecoder::Mode::absent, 0}}) {
         INFO(static_cast<int>(mode));
@@ -628,6 +781,7 @@ TEST_CASE("Carriers that map their services among carriers that do not are left 
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == 1);
     CHECK(diagnostics->last_message("packetinput").starts_with("2 carriers ended their window"));
 }
+
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
     const ScriptedTime time;
@@ -763,12 +917,15 @@ TEST_CASE("A scan cannot publish decoded services after a valid measurement repo
 TEST_CASE("A packet input reports an unavailable initial measurement without inferring a lock")
 {
     const ScriptedTime time;
+    /// @brief Keeps the reading it was given.
     class Observation final : public application::ScanSignalObserver {
     public:
+        /// @inheritdoc
         void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
         {
             observed_reading = reading;
         }
+        /// @brief The reading, once observed.
         std::optional<application::SignalReading> observed_reading;
     } observer;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
@@ -818,10 +975,10 @@ TEST_CASE("A reception that delivered flagged packets says how many, as counts o
     CHECK(packets.counts().flagged_packets == 1);
     CHECK(packets.counts().continuity_errors == 0);
     const auto lines = diagnostics->lines();
-    const auto told = std::ranges::count_if(lines, [](const auto& line) {
+    const auto ended_lines = std::ranges::count_if(lines, [](const auto& line) {
         return line.level == application::DiagnosticLevel::info && line.message == "Reception ended after 564 bytes: 1 packets flagged as errors, 0 continuity errors.";
     });
-    CHECK(told == 1);
+    CHECK(ended_lines == 1);
 
     const auto quiet_diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     quiet_diagnostics->take_from(application::DiagnosticLevel::debug);

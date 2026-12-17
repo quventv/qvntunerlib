@@ -13,9 +13,12 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Counts the line-up events it hears.
 class Lineups final : public Sink<LineupEvent> {
 public:
+    /// @inheritdoc
     void deliver(const LineupEvent&) noexcept override { ++heard; }
+    /// @brief How many events were heard.
     std::atomic<unsigned> heard{0};
 };
 

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <utility>
@@ -16,14 +17,22 @@ using adapters::EventDescriptorReader;
 
 namespace {
 
+/// @brief The bytes of a descriptor.
 using Bytes = std::vector<std::uint8_t>;
 
 /// @brief Turns bytes into the text they spell, and counts how often it was asked.
 struct Spelling {
+    /// @brief Makes the decoder that spells the bytes and counts the calls.
+    /// @return The decoder.
     adapters::TextDecoder decoder() { return [this](std::span<const std::uint8_t> bytes) { ++calls; return std::string(bytes.begin(), bytes.end()); }; }
+    /// @brief How often a text was asked.
     unsigned calls = 0;
 };
 
+/// @brief Makes a descriptor.
+/// @param tag The tag.
+/// @param body The body.
+/// @return The bytes.
 Bytes descriptor(std::uint8_t tag, const Bytes& body)
 {
     Bytes bytes{tag, static_cast<std::uint8_t>(body.size())};
@@ -31,8 +40,14 @@ Bytes descriptor(std::uint8_t tag, const Bytes& body)
     return bytes;
 }
 
+/// @brief Spells a text as bytes.
+/// @param written The text.
+/// @return The bytes.
 Bytes text(const std::string& written) { return Bytes(written.begin(), written.end()); }
 
+/// @brief Joins the bytes of several descriptors.
+/// @param parts The descriptors.
+/// @return The loop.
 Bytes join(std::initializer_list<Bytes> parts)
 {
     Bytes all;
@@ -40,6 +55,11 @@ Bytes join(std::initializer_list<Bytes> parts)
     return all;
 }
 
+/// @brief Makes a short event descriptor.
+/// @param language The language.
+/// @param title The title.
+/// @param description The short description.
+/// @return The descriptor.
 Bytes short_event(const std::string& language, const std::string& title, const std::string& description)
 {
     Bytes body = text(language);
@@ -52,6 +72,13 @@ Bytes short_event(const std::string& language, const std::string& title, const s
     return descriptor(0x4D, body);
 }
 
+/// @brief Makes an extended event descriptor.
+/// @param number The number of the piece.
+/// @param last The number of the last piece.
+/// @param language The language.
+/// @param items The items.
+/// @param words The text of the piece.
+/// @return The descriptor.
 Bytes extended_event(std::uint8_t number, std::uint8_t last, const std::string& language, const std::string& items, const std::string& words)
 {
     Bytes body{static_cast<std::uint8_t>((number << 4) | last)};
@@ -66,10 +93,23 @@ Bytes extended_event(std::uint8_t number, std::uint8_t last, const std::string& 
     return descriptor(0x4E, body);
 }
 
+/// @brief Reads a loop of descriptors.
+/// @param loop The loop.
+/// @param spelling The decoder of the texts.
+/// @return The reading.
 adapters::EventReading read(const Bytes& loop, Spelling& spelling)
 {
     const auto split = adapters::split_descriptors(loop);
     return EventDescriptorReader(spelling.decoder()).read(split.descriptors);
+}
+
+/// @brief Makes one inline entry of a content identifier descriptor.
+Bytes inline_crid(std::uint8_t type, const std::string& written)
+{
+    Bytes entry{static_cast<std::uint8_t>(type << 2), static_cast<std::uint8_t>(written.size())};
+    const auto spelled = text(written);
+    entry.insert(entry.end(), spelled.begin(), spelled.end());
+    return entry;
 }
 
 } // namespace
@@ -256,19 +296,6 @@ TEST_CASE("A loop that is whole counts nothing and writes nothing", "[tsduck][ev
     CHECK(reading.truncated == 0);
     CHECK(diagnostics.lines().empty());
 }
-
-namespace {
-
-/// @brief Makes one inline entry of a content identifier descriptor.
-Bytes inline_crid(std::uint8_t type, const std::string& written)
-{
-    Bytes entry{static_cast<std::uint8_t>(type << 2), static_cast<std::uint8_t>(written.size())};
-    const auto spelled = text(written);
-    entry.insert(entry.end(), spelled.begin(), spelled.end());
-    return entry;
-}
-
-} // namespace
 
 TEST_CASE("The content identifier gives the CRID of the series and of the episode, the first of each kind", "[tsduck][event][crid]")
 {

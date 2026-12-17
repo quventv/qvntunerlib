@@ -1,5 +1,7 @@
-#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <string_view>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/decimal_text.hpp"
 
@@ -8,6 +10,10 @@ using qvn::application::DecimalText;
 
 namespace {
 
+/// @brief Reads a decimal text that must be accepted.
+/// @tparam Integer The type to read.
+/// @param text The text.
+/// @return The number.
 template <typename Integer>
 Integer read(std::string_view text)
 {

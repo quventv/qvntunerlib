@@ -30,7 +30,10 @@ struct qvntuner::ChannelStream::State {
     State(const State&) = delete;
     State& operator=(const State&) = delete;
 
+    /// @brief The stream of the viewer.
     std::shared_ptr<qvn::session::OpenStream> stream;
+    /// @brief The registry of the session that opened it.
     std::shared_ptr<qvn::session::StreamRegistry> registry;
+    /// @brief What the line-up says of the streams of the channel.
     std::vector<Stream> known;
 };

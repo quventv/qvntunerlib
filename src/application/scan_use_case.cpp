@@ -8,7 +8,9 @@ namespace qvn::application {
 
 namespace {
 
-// A tuner gone or taken refuses every carrier left.
+/// @brief Tells whether a refusal ends the scan, since a tuner gone or taken refuses every carrier left.
+/// @param error The refusal.
+/// @return True for `gone` and `busy`.
 [[nodiscard]] constexpr bool halts_scan(TunerError error) noexcept
 {
     return error == TunerError::gone || error == TunerError::busy;
@@ -41,6 +43,9 @@ ScanReport ScanUseCase::scan(Tuner& tuner, std::span<const domain::Multiplex* co
 namespace {
 
 /// @brief Collects the identity of every carrier the scan has asked or may ask, so that one is not added twice.
+/// @param groups The groups of the scan.
+/// @param checkpoint What the scan kept so far.
+/// @return The identities.
 std::set<MultiplexKey> known_carriers(const std::vector<CarrierAlternatives>& groups, const ScanCheckpoint& checkpoint)
 {
     MultiplexKeyReader reader;
@@ -75,6 +80,11 @@ std::optional<ScanIssue> keep_lock(ScanCheckpoint& checkpoint, std::shared_ptr<c
 }
 
 /// @brief Adds the carriers the air named as groups of their own, up to the limit, once each.
+/// @param discovered The carriers the air named; each one taken is moved out.
+/// @param known The identities already asked or to be asked; each one added is recorded.
+/// @param groups The groups of the scan, which receive the new ones.
+/// @param checkpoint Counts the groups added and tells whether the limit was reported.
+/// @param report Tells that the limit was reached.
 void append_discovered(std::vector<std::shared_ptr<const domain::Multiplex>>& discovered, std::set<MultiplexKey>& known,
     std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint, ScanReport& report)
 {
@@ -180,17 +190,27 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
 std::expected<void, TunerError> ScanUseCase::tune(Tuner& tuner, const domain::Multiplex& carrier,
     const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {
+    /// @brief Passes the readings of one attempt on, and notes whether any came.
     class AttemptObserver final : public ScanSignalObserver {
     public:
+        /// @brief Makes the observer of one attempt.
+        /// @param target Takes the readings; it outlives the observer.
         explicit AttemptObserver(ScanSignalObserver& target) : target_(target) {}
+
+        /// @inheritdoc
         void observed(const domain::Multiplex& multiplex, const SignalReading& reading) noexcept override
         {
             seen_ = true;
             target_.observed(multiplex, reading);
         }
+        /// @brief Tells whether any reading came during the attempt.
+        /// @return True when one did.
         bool seen() const noexcept { return seen_; }
+
     private:
+        /// @brief Takes the readings.
         ScanSignalObserver& target_;
+        /// @brief Whether a reading came.
         bool seen_ = false;
     };
 

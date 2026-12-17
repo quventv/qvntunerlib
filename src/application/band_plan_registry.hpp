@@ -94,9 +94,13 @@ public:
     [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(std::string_view name) const;
 
 private:
+    /// @brief One plan of the table.
     struct Entry {
+        /// @brief The name.
         std::string name;
+        /// @brief The plan.
         std::shared_ptr<const CarrierPlan> plan;
+        /// @brief What the line says of it.
         PlanDescription description;
     };
 

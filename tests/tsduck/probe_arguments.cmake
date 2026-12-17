@@ -1,3 +1,4 @@
+# Checks that the probe refuses a stream request at parsing.
 function(refuses frequency duration)
     execute_process(COMMAND "${PROBE}" --stream __absent_fixture_device__ "${frequency}" "${duration}"
         RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE diagnostic TIMEOUT 10)

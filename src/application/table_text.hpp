@@ -42,6 +42,9 @@ public:
     }
 
 private:
+    /// @brief Splits a line, with its comment already cut, into fields.
+    /// @param line The line.
+    /// @return The fields, in order; none for a line that holds only blanks.
     [[nodiscard]] static std::vector<std::string_view> fields_of(std::string_view line)
     {
         constexpr std::string_view blanks = " \t\r";
@@ -55,7 +58,9 @@ private:
         }
     }
 
+    /// @brief The text not walked yet.
     std::string_view rest_;
+    /// @brief The number of the last line taken from the text, counted from 1.
     std::size_t number_ = 0;
 };
 

@@ -15,6 +15,7 @@ namespace qvn::host {
 
 namespace {
 
+/// @brief The site of the line written when the bridge cannot be loaded.
 constexpr std::string_view site = "passport.windows";
 
 /// @brief Keeps the bridge reading and the port the Windows probe writes to.
@@ -33,8 +34,11 @@ public:
     }
 
 private:
+    /// @brief The port the probe writes to.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief Reads the topology through the bridge.
     adapters::TsduckTopologyReading reading_;
+    /// @brief Reads the passports.
     application::TopologyPassportProbe probe_{reading_, *diagnostics_};
 };
 

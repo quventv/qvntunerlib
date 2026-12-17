@@ -21,8 +21,11 @@ public:
     [[nodiscard]] static std::expected<std::shared_ptr<TsduckDecoding>, std::string> open(std::shared_ptr<application::LogFailureReporter> failures = {},
         std::shared_ptr<spdlog::logger> log = {});
 
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId service) const override;
+    /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::EventReading> events(const application::ReceptionParts& parts) const override;
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<application::ScannedService>, application::TunerError>
         services(std::span<const std::uint8_t> packets) const override;
 

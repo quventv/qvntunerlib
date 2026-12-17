@@ -70,7 +70,9 @@ public:
     }
 
 private:
+    /// @brief What the fake backend shares with the case.
     std::shared_ptr<FakeBackendState> state_;
+    /// @brief How many scans were arranged.
     unsigned round_ = 0;
 };
 

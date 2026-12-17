@@ -47,29 +47,38 @@ namespace {
 
 using namespace qvn;
 
-// Polled: signal handlers set flags and sessions give no signal.
+/// @brief The time between two looks at the stop flag; signal handlers set flags and sessions give no signal.
 constexpr std::chrono::milliseconds stop_step{200};
+/// @brief The fewest characters of an authorization token.
 constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
-/// @brief The exit statuses of the host: a failure of its work, a refused request and a parent that went away.
+/// @brief The exit status of a failure of the work of the host.
 constexpr int exit_failed = 1;
+/// @brief The exit status of a request the host refused.
 constexpr int exit_refused = 2;
+/// @brief The exit status of a host whose parent went away.
 constexpr int exit_orphaned = 3;
-/// @brief The size and the number of the rotating log files of the data folder.
+/// @brief The size of a rotating log file of the data folder.
 constexpr std::size_t log_file_bytes = 5 * 1024 * 1024;
+/// @brief The number of the rotating log files of the data folder.
 constexpr std::size_t log_files = 3;
 
 static_assert(std::atomic_bool::is_always_lock_free);
+/// @brief Set by the signal handlers when the process is asked to stop.
 std::atomic_bool stop_asked = false;
 
 /// @brief The session of the host and whether its tuner receives nothing of the plan.
 struct Opened {
+    /// @brief The session.
     qvntuner::Session session;
+    /// @brief Whether the tuner receives none of the systems the plan asks for.
     bool tuner_unfit;
 };
 
 /// @brief The logger of the host and the count of the lines it failed to write.
 struct Logging {
+    /// @brief The logger.
     std::shared_ptr<spdlog::logger> log;
+    /// @brief Counts the lines the logger failed to write.
     std::shared_ptr<application::LogFailureCounter<>> failures;
 };
 
@@ -222,6 +231,9 @@ void read_guide(qvntuner::Session& session, const application::HostLifecycle& li
 }
 
 /// @brief Makes what the frontends are made from out of the configuration of the host.
+/// @param options The effective host configuration.
+/// @param token The authorization token, or empty for none.
+/// @return The options of the server.
 qvntuner::ServerOptions server_options_of(const host::HostOptions& options, std::string token)
 {
     qvntuner::ServerOptions served;
@@ -241,6 +253,7 @@ qvntuner::ServerOptions server_options_of(const host::HostOptions& options, std:
 /// @param roles The roles of the session.
 /// @param lifecycle The host cancellation role.
 /// @param initial How the host meets its first scan.
+/// @param guide_listen The time each carrier is listened to for its guide at the start; zero for none.
 /// @param log The host logger.
 void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles, application::HostLifecycle& lifecycle, host::InitialScan initial,
     std::chrono::seconds guide_listen, spdlog::logger& log)
@@ -298,6 +311,11 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     return 0;
 }
 
+/// @brief Opens the logger and the session and serves until the host is asked to stop.
+/// @param options The effective host configuration.
+/// @param lifecycle The host cancellation role.
+/// @param mode How the host was started.
+/// @return The exit status.
 int serve(const host::HostOptions& options, application::HostLifecycle& lifecycle, host::HostMode mode)
 {
     const auto logging = open_logging(options);

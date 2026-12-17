@@ -13,6 +13,7 @@ using session::ErrorMapping;
 
 namespace {
 
+/// @brief Every public error.
 constexpr std::array every_error{Error::invalid_option, Error::unknown_backend, Error::backend_unavailable, Error::unknown_plan,
     Error::invalid_plan_table, Error::unknown_channel, Error::tuner_busy, Error::no_signal, Error::tuner_gone, Error::tuner_failed,
     Error::plp_required, Error::plp_unsupported, Error::cancelled, Error::scan_already_running, Error::scan_generation_exhausted,
@@ -23,6 +24,7 @@ constexpr std::array every_error{Error::invalid_option, Error::unknown_backend, 
     Error::teletext_busy, Error::teletext_page_unknown, Error::invalid_carrier, Error::invalid_channel_identity, Error::invalid_guide_window,
     Error::logo_absent, Error::logo_too_large, Error::logo_unsupported, Error::logo_store_full, Error::no_service_table};
 
+/// @brief The code of a value that is no error.
 constexpr std::string_view unknown_code = "error.unknown";
 
 } // namespace
@@ -131,6 +133,7 @@ TEST_CASE("A refusal to refresh the guide keeps its code through the mapping", "
     CHECK(ErrorMapping().of(GuideRefreshStartError::empty_lineup) == Error::guide_refresh_empty_lineup);
     CHECK(ErrorMapping().of(GuideRefreshStartError::worker_unavailable) == Error::guide_refresh_worker_unavailable);
 }
+
 TEST_CASE("Every refusal of the archive of logos is the error of the same code, and a storage fault is the one fault code", "[session][error][logo]")
 {
     using application::LogoError;

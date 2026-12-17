@@ -1,7 +1,10 @@
 #include <array>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -123,8 +126,11 @@ TEST_CASE("The relay gives every level its constant and cuts a long line without
 
 TEST_CASE("A record is published whole, and a structure of the caller that is smaller is refused", "[cabi][publication]")
 {
+    /// @brief A structure of the caller with room after the record.
     struct Roomy {
+        /// @brief The record.
         qvn_scan_band band;
+        /// @brief The bytes after it.
         std::uint64_t beyond;
     };
     Roomy roomy{};
@@ -147,10 +153,14 @@ TEST_CASE("A record is published whole, and a structure of the caller that is sm
     CHECK(Publication().into(&small, record) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(small.frequency_hz == 0);
 }
+
 TEST_CASE("A structure of exactly the first version is read, and one larger than this library knows is read as far as it knows", "[cabi][options][compatibility]")
 {
+    /// @brief A structure of the caller with room after the options.
     struct Roomy {
+        /// @brief The options.
         qvn_options options;
+        /// @brief The bytes after them.
         std::uint64_t beyond;
     };
     Roomy roomy{};

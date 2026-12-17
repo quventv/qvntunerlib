@@ -1,10 +1,7 @@
 #pragma once
 
-#include <expected>
-
-#include "qvntuner/error.hpp"
-#include "qvntuner/session.hpp"
 #include <chrono>
+#include <expected>
 #include <memory>
 #include <utility>
 
@@ -15,6 +12,8 @@
 #include "application/device_quirks.hpp"
 #include "application/log_failure_counter.hpp"
 #include "application/satip_frontend_factory.hpp"
+#include "qvntuner/error.hpp"
+#include "qvntuner/session.hpp"
 #include "session/backend_catalogue.hpp"
 
 namespace qvn::host {
@@ -34,8 +33,6 @@ struct HostParts {
     /// @brief How long a refresh of the guide reads each carrier.
     std::chrono::milliseconds guide_dwell{20000};
 };
-
-
 
 /// @brief Opens sessions over the backends of a catalogue, with what a host gives them: the log of the caller, the data
 /// folder, the platform's probe and the system clocks.
@@ -68,9 +65,14 @@ public:
 
 private:
     /// @brief Opens a session from options that were already checked.
+    /// @param options What the session is made from.
+    /// @param parts What the host brings.
+    /// @return The session, or the refusal of the catalogue or of the assembly.
     [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open_checked(const qvntuner::Options& options, const HostParts& parts) const;
 
+    /// @brief The backends sessions are opened over.
     session::BackendCatalogue catalogue_;
+    /// @brief Makes the SAT>IP frontends the sessions lend to their servers.
     std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends_;
 };
 

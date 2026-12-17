@@ -13,6 +13,7 @@ using Controls = testing::TeletextPageBuilder::Controls;
 
 namespace {
 
+/// @brief Makes the packets.
 const testing::TeletextPageBuilder build{};
 
 /// @brief Holds an assembler with the sink and the counts it reports to.
@@ -21,15 +22,23 @@ struct Rig {
     Rig(const Rig&) = delete;
     Rig& operator=(const Rig&) = delete;
 
+    /// @brief Gives a packet to the assembler.
+    /// @param packet The packet.
     void feed(const TeletextPacket& packet) { assembler.packet(packet); }
 
+    /// @brief Takes the pages.
     testing::CollectingPageSink sink;
+    /// @brief The counts of the assembly.
     TeletextAssemblyStats assembly;
+    /// @brief The counts of the rendering.
     TeletextRenderStats rendering;
+    /// @brief Takes the lines of the assembler.
     testing::RecordingDiagnostics diagnostics;
+    /// @brief The assembler under test.
     TeletextPageAssembler assembler{sink, assembly, rendering, diagnostics};
 };
 
+/// @brief The character the national option sets are read at.
 constexpr std::uint8_t brace = '{';
 
 } // namespace
@@ -219,6 +228,7 @@ TEST_CASE("A damaged header of one magazine leaves the page of another alone", "
     CHECK(rig.sink.pages[1].header().magazine == 2);
     CHECK(rig.sink.pages[1].at(1, 0).character == U't');
 }
+
 TEST_CASE("A header with one wrong bit in any of its eight bytes is mended", "[teletext][assembler]")
 {
     const auto byte = GENERATE(Catch::Generators::range(0, 8));
@@ -434,6 +444,7 @@ TEST_CASE("The rendering counts of a page reach the caller", "[teletext][assembl
 
     CHECK(rig.rendering.parity_errors == 1);
 }
+
 TEST_CASE("The time stamp of the header packet is the time stamp of the page", "[teletext][assembler][pts]")
 {
     Rig rig;

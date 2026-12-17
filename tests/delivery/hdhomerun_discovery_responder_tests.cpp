@@ -1,28 +1,31 @@
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "recording_diagnostics.hpp"
 #include "refusal.hpp"
 #include "udp_exchange.hpp"
-#include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 
 using namespace qvn::delivery;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
+/// @brief The request every client broadcasts.
 const auto& any_tuner = qvn::testing::HdHomeRunWireFixture::any_tuner;
 
+/// @brief Holds a responder with the codec it answers by, the lines it writes and a client socket.
 struct Rig {
+    /// @brief Makes a rig that keeps every line.
     Rig() { diagnostics->take_from(qvn::application::DiagnosticLevel::trace); }
 
     /// @brief Gets the text of every line the responder wrote, the message of each on a line of its own.
@@ -45,9 +48,13 @@ struct Rig {
         return qvn::testing::receive_from(client, responder_address, std::chrono::milliseconds(wait));
     }
 
+    /// @brief Keeps the lines the responder writes.
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    /// @brief The device the responder answers for.
     HdHomeRunDiscovery codec{0x10AB12CD, 2};
+    /// @brief The responder under test.
     HdHomeRunDiscoveryResponder responder{codec, 5004, diagnostics};
+    /// @brief The socket the cases ask from.
     UdpSocket client;
 };
 
@@ -157,6 +164,7 @@ TEST_CASE("A stopped responder gives its port back and can start again", "[deliv
     REQUIRE(again.has_value());
     CHECK(rig.ask(*again, any_tuner).has_value());
 }
+
 TEST_CASE("An oversized UDP discovery datagram is discarded whole and the next one is received", "[delivery][discovery][socket]")
 {
     UdpSocket reader;

@@ -1,18 +1,22 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
-#include <stdexcept>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <span>
 #include <thread>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/transport_aligner.hpp"
 #include "teletext_service_stream.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using namespace qvn::application::teletext;
@@ -20,9 +24,12 @@ using qvn::application::TransportAligner;
 
 namespace {
 
+/// @brief A sequence of bytes.
 using Bytes = std::vector<std::uint8_t>;
 
 /// @brief Makes a transport packet whose second byte tells which it is.
+/// @param number The second byte.
+/// @return The packet.
 Bytes packet(std::uint8_t number)
 {
     Bytes bytes(188, 0x00);
@@ -33,16 +40,33 @@ Bytes packet(std::uint8_t number)
 
 /// @brief Collects the packets an aligner hands over.
 struct Taken {
+    /// @brief Keeps a packet.
+    /// @param found The packet.
     void operator()(std::span<const std::uint8_t> found) { packets.emplace_back(found.begin(), found.end()); }
 
+    /// @brief The packets handed over, in order.
     std::vector<Bytes> packets;
 };
 
+/// @brief Joins byte sequences.
+/// @param parts The sequences, in order.
+/// @return The bytes of all of them.
 Bytes joined(std::initializer_list<Bytes> parts)
 {
     Bytes all;
     for (const auto& each : parts) { all.insert(all.end(), each.begin(), each.end()); }
     return all;
+}
+
+/// @brief The packet identifier of the service the decoder follows.
+constexpr std::uint16_t teletext_pid = 0x0150;
+
+/// @brief Makes the stream of a teletext service.
+/// @param pid The packet identifier the service travels on.
+/// @return The stream.
+Bytes service_stream(std::uint16_t pid = teletext_pid)
+{
+    return testing::service_stream(pid);
 }
 
 } // namespace
@@ -182,17 +206,6 @@ TEST_CASE("However a stream is cut into reads the aligner hands over the same pa
     CHECK(taken.packets == expected.packets);
     CHECK(aligner.skipped_bytes() == reference.skipped_bytes());
 }
-
-namespace {
-
-constexpr std::uint16_t teletext_pid = 0x0150;
-
-Bytes service_stream(std::uint16_t pid = teletext_pid)
-{
-    return testing::service_stream(pid);
-}
-
-} // namespace
 
 TEST_CASE("A decoder gives the pages of its PID whatever the size of the pieces the stream comes in", "[teletext][decoder]")
 {

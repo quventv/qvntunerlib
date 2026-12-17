@@ -35,7 +35,9 @@ public:
     [[nodiscard]] std::optional<std::vector<std::uint8_t>> reply(std::string_view base_url) const;
 
 private:
+    /// @brief The identifier of the device.
     std::uint32_t device_id_;
+    /// @brief The tuners the device shares.
     std::uint8_t tuner_count_;
 };
 

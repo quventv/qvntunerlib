@@ -1,5 +1,9 @@
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -7,8 +11,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "../support/event_log.hpp"
 #include "../support/device_passport_fixtures.hpp"
+#include "../support/event_log.hpp"
 #include "../support/eventually.hpp"
 #include "application/device_capability_probe.hpp"
 #include "fake_backend.hpp"
@@ -21,11 +25,14 @@ namespace application = qvn::application;
 
 namespace {
 
-// Reads a passport the case decides.
+/// @brief Reads a passport the case decides.
 class Probe final : public application::DeviceCapabilityProbe {
 public:
+    /// @brief Takes the switch the case sets.
+    /// @param fails Whether a reading fails.
     explicit Probe(std::shared_ptr<std::atomic<bool>> fails) : fails_(std::move(fails)) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
         if (fails_->load()) { return std::unexpected(application::TunerError::gone); }
@@ -33,27 +40,38 @@ public:
     }
 
 private:
+    /// @brief Whether a reading fails.
     std::shared_ptr<std::atomic<bool>> fails_;
 };
 
+/// @brief Takes the teletext events and keeps none.
 class QuietTeletext final : public TeletextSink {
 public:
+    /// @inheritdoc
     void deliver(const TeletextEvent&) noexcept override {}
 };
 
+/// @brief Counts the lease events it hears.
 class LeaseCounter final : public Sink<LeaseEvent> {
 public:
+    /// @inheritdoc
     void deliver(const LeaseEvent&) noexcept override { ++heard; }
+    /// @brief How many events were heard.
     std::atomic<unsigned> heard{0};
 };
 
+/// @brief Makes a channel on a terrestrial carrier.
+/// @param number The assigned number.
+/// @return The channel.
 application::Channel channel(std::uint32_t number)
 {
     return application::Channel{application::NumberedService{application::ScannedService{1, 1, qvn::domain::ServiceId(static_cast<std::uint16_t>(0x10 + number)), std::nullopt, "Rete"}, number},
         std::make_shared<qvn::domain::TerrestrialMultiplex>(*qvn::domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
 }
 
+/// @brief A session over a fake backend with one channel, one device and a probe.
 struct Rig {
+    /// @brief Makes the session.
     Rig()
     {
         auto dependencies = testing::dependencies_for(state, {channel(5)});
@@ -63,9 +81,37 @@ struct Rig {
         state->devices = {application::TunerDevice{"Stick", "", {"DVB-T"}}};
     }
 
+    /// @brief The state of the fake backend.
     std::shared_ptr<testing::FakeBackendState> state = std::make_shared<testing::FakeBackendState>();
+    /// @brief Whether the probe fails.
     std::shared_ptr<std::atomic<bool>> fails = std::make_shared<std::atomic<bool>>(false);
+    /// @brief The session.
     std::optional<Session> session;
+};
+
+/// @brief Counts every event and the events of a kind it did not ask for.
+class KindCounter final : public EventSink {
+public:
+    /// @brief Takes the kind asked for.
+    /// @param wanted The kind.
+    explicit KindCounter(EventKind wanted) : wanted_(wanted) {}
+
+    /// @inheritdoc
+    void deliver(const Event& event) noexcept override
+    {
+        ++heard;
+        const auto kind = kind_of(event.body);
+        if (kind && *kind != wanted_) { ++unwanted; }
+    }
+
+    /// @brief How many events were heard.
+    std::atomic<unsigned> heard{0};
+    /// @brief How many were of another kind.
+    std::atomic<unsigned> unwanted{0};
+
+private:
+    /// @brief The kind asked for.
+    EventKind wanted_;
 };
 
 } // namespace
@@ -166,29 +212,6 @@ TEST_CASE("The teletext of a channel the line-up does not hold is refused by eve
     CHECK(rig.session->teletext_subscribe(5, TeletextPageChanges{}, nullptr).error() == Error::invalid_option);
     CHECK(rig.session->teletext_subscribe(5, TeletextSubtitleCues{*last}, sink).error() == Error::teletext_page_unknown);
 }
-
-namespace {
-
-// Counts every event and the unwanted kinds.
-class KindCounter final : public EventSink {
-public:
-    explicit KindCounter(EventKind wanted) : wanted_(wanted) {}
-
-    void deliver(const Event& event) noexcept override
-    {
-        ++heard;
-        const auto kind = kind_of(event.body);
-        if (kind && *kind != wanted_) { ++unwanted; }
-    }
-
-    std::atomic<unsigned> heard{0};
-    std::atomic<unsigned> unwanted{0};
-
-private:
-    EventKind wanted_;
-};
-
-} // namespace
 
 TEST_CASE("A subscription with no sink or no kind is refused, and one that asks for a kind hears no other", "[session][facade][events]")
 {

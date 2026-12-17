@@ -57,6 +57,7 @@ public:
     [[nodiscard]] std::chrono::sys_seconds now() const override { return std::invoke(source_); }
 
 private:
+    /// @brief Gives the instant.
     Source source_;
 };
 

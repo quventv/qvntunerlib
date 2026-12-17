@@ -63,10 +63,15 @@ private:
     template <std::invocable Step>
     void guarded(Step&& step) noexcept;
 
+    /// @brief The logger of the host.
     std::shared_ptr<spdlog::logger> logger_;
+    /// @brief The name that opens each line.
     std::string subject_;
+    /// @brief Guards the reasons warned about.
     std::mutex mutex_;
+    /// @brief The reasons warned about.
     std::set<std::string, std::less<>> warned_;
+    /// @brief The lines that could not be written or warned about.
     std::atomic<std::uint64_t> lost_{0};
 };
 

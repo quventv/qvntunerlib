@@ -1,16 +1,17 @@
+#include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <chrono>
-#include <cstdlib>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
-#include "scratch_path.hpp"
 #include "host/service_management.hpp"
+#include "scratch_path.hpp"
 
 using qvn::host::ServiceAction;
 using qvn::host::ServiceCommandReader;
@@ -85,13 +86,16 @@ public:
     HiddenVariable(const HiddenVariable&) = delete;
     HiddenVariable& operator=(const HiddenVariable&) = delete;
 
+    /// @brief Puts the variable back.
     ~HiddenVariable()
     {
         if (previous_) { static_cast<void>(setenv(name_, previous_->c_str(), 1)); }
     }
 
 private:
+    /// @brief The name of the variable.
     const char* name_;
+    /// @brief The value it had, if it was set.
     std::optional<std::string> previous_;
 };
 

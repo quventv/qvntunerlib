@@ -11,8 +11,11 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief The bytes before the text of an application packet: two zero bytes and the length.
 constexpr std::size_t header_size = 4;
+/// @brief The key that opens the fields of the tuner in the text.
 constexpr std::string_view tuner_key = ";tuner=";
+/// @brief The value of a full percentage.
 constexpr unsigned percent_scale = static_cast<unsigned>(application::SignalMeasure::maximum_percent);
 
 } // namespace

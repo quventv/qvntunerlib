@@ -87,10 +87,12 @@ public:
     /// @brief Gets the number of tuners.
     /// @return The count.
     [[nodiscard]] virtual std::size_t tuners() const noexcept = 0;
+
     /// @brief Gets the last reading for a tuner.
     /// @param tuner The zero-based index.
     /// @return The reading, or none when unavailable or out of range.
     [[nodiscard]] virtual std::optional<SignalReading> read(std::size_t tuner) const = 0;
+
 protected:
     SignalReadings() = default;
 };
@@ -104,8 +106,15 @@ public:
     public:
         ScanPublication(const ScanPublication&) = delete;
         ScanPublication& operator=(const ScanPublication&) = delete;
+
+        /// @brief Takes the slot of another publication, which is left closed.
+        /// @param other The publication to take it from.
         ScanPublication(ScanPublication&& other) noexcept
             : owner_(std::exchange(other.owner_, nullptr)), tuner_(other.tuner_), generation_(other.generation_) {}
+
+        /// @brief Closes this publication and takes the slot of another.
+        /// @param other The publication to take it from.
+        /// @return This publication.
         ScanPublication& operator=(ScanPublication&& other) noexcept
         {
             if (this != &other) {
@@ -116,6 +125,7 @@ public:
             }
             return *this;
         }
+        /// @brief Releases the slot if this generation still owns it.
         ~ScanPublication() { close(); }
 
         /// @brief Publishes a measurement only while this generation still owns the slot.
@@ -133,10 +143,19 @@ public:
 
     private:
         friend class SignalBoard;
+
+        /// @brief Makes the publication of a generation.
+        /// @param owner The board, or null for a publication that was refused.
+        /// @param tuner The zero-based index of the tuner.
+        /// @param generation The scan generation.
         ScanPublication(SignalBoard* owner, std::size_t tuner, std::uint64_t generation) noexcept
             : owner_(owner), tuner_(tuner), generation_(generation) {}
+
+        /// @brief The board; null once closed or when the publication was refused.
         SignalBoard* owner_;
+        /// @brief The tuner the publication writes to.
         std::size_t tuner_;
+        /// @brief The generation that owns the slot.
         std::uint64_t generation_;
     };
 

@@ -8,11 +8,10 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "refusal.hpp"
-
 #include "../support/eventually.hpp"
-#include "application/multiplex_sharing.hpp"
 #include "../support/precondition_trap.hpp"
+#include "application/multiplex_sharing.hpp"
+#include "refusal.hpp"
 
 using namespace qvn::application;
 using qvn::domain::Frequency;
@@ -20,13 +19,24 @@ using qvn::domain::Plp;
 
 namespace {
 
+/// @brief Names a claim that can lease a multiplex.
+/// @tparam Claim The claim.
 template<typename Claim>
 concept CanLeaseMultiplex = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.lease<Claim>(key); };
-struct UnknownClaim { [[maybe_unused]] static constexpr Requester requester = Requester::recording; };
+
+/// @brief A claim the sharing does not know.
+struct UnknownClaim {
+    /// @brief Whom the claim is made for.
+    [[maybe_unused]] static constexpr Requester requester = Requester::recording;
+};
+
 static_assert(CanLeaseMultiplex<ViewerClaim> && CanLeaseMultiplex<RecordingClaim>);
 static_assert(!CanLeaseMultiplex<ScanClaim> && !CanLeaseMultiplex<RefreshClaim> && !CanLeaseMultiplex<UnknownClaim>);
 
-
+/// @brief Makes the key of a terrestrial multiplex.
+/// @param hertz The frequency.
+/// @param plp The pipe, or none.
+/// @return The key.
 MultiplexKey mux(std::uint64_t hertz, std::optional<Plp> plp = std::nullopt)
 {
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, plp));
@@ -197,6 +207,7 @@ TEST_CASE("Many threads leasing and leaving leave every tuner free", "[applicati
     CHECK_FALSE(sharing.locked_to(0).has_value());
     CHECK_FALSE(sharing.locked_to(1).has_value());
 }
+
 TEST_CASE("One satellite frequency on two polarisations is two multiplexes", "[application][sharing]")
 {
     using qvn::domain::Polarisation;
@@ -214,6 +225,7 @@ TEST_CASE("One satellite frequency on two polarisations is two multiplexes", "[a
     CHECK_FALSE(sharing.lease<ViewerClaim>(vertical).has_value());
     CHECK(sharing.lease<ViewerClaim>(horizontal).has_value());
 }
+
 TEST_CASE("A recording waits for a revoked scan to close before holding its tuner", "[application][sharing][recordings]")
 {
     using namespace std::chrono_literals;

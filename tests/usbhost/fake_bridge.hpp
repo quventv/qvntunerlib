@@ -1,12 +1,12 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <filesystem>
 #include <random>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -27,11 +27,14 @@ namespace qvn::testing {
 /// @brief A scripted local peer using the real bridge transport.
 class FakeBridge final {
 public:
+    /// @brief The handle of a socket of the system.
 #if defined(_WIN32)
     using Socket = SOCKET;
+    /// @brief The handle that names no socket.
     static constexpr Socket invalid = INVALID_SOCKET;
 #else
     using Socket = int;
+    /// @brief The handle that names no socket.
     static constexpr Socket invalid = -1;
 #endif
 
@@ -65,6 +68,7 @@ public:
         }
     }
 
+    /// @brief Waits for the script, closes the listener and removes the socket file.
     ~FakeBridge()
     {
         if (worker_.joinable()) {
@@ -85,19 +89,32 @@ public:
     FakeBridge(const FakeBridge&) = delete;
     FakeBridge& operator=(const FakeBridge&) = delete;
 
+    /// @brief Tells whether the socket is ready for a peer.
+    /// @return Whether the bridge listens.
     [[nodiscard]] bool listening() const noexcept { return listening_; }
+    /// @brief Names the socket.
+    /// @return The path of the socket file.
     [[nodiscard]] std::string path() const { return path_.string(); }
 
+    /// @brief Runs a script on its own thread.
+    /// @tparam Script A callable that takes the bridge.
+    /// @param script What the peer does.
     template <typename Script>
     void run(Script script) { worker_ = std::jthread([this, script = std::move(script)] { script(*this); }); }
 
+    /// @brief Waits for the script to end.
     void join() { worker_.join(); }
 
+    /// @brief Accepts a peer.
+    /// @return The connection, or the invalid handle when none comes in time.
     [[nodiscard]] Socket accept()
     {
         return readable(listener_) ? ::accept(listener_, nullptr, nullptr) : invalid;
     }
 
+    /// @brief Reads a line within two seconds.
+    /// @param socket The connection.
+    /// @return The line without its end, or empty when it did not arrive whole.
     [[nodiscard]] std::string line(Socket socket)
     {
         std::string text;
@@ -117,6 +134,9 @@ public:
         return {};
     }
 
+    /// @brief Sends bytes.
+    /// @param socket The connection.
+    /// @param bytes What to send.
     void send(Socket socket, std::string_view bytes)
     {
         if (socket == invalid) {
@@ -125,6 +145,8 @@ public:
         static_cast<void>(RawSend().all(socket, bytes));
     }
 
+    /// @brief Closes a connection.
+    /// @param socket The connection; the invalid handle is ignored.
     void close(Socket socket) noexcept
     {
         if (socket != invalid) {
@@ -137,6 +159,10 @@ public:
     }
 
 private:
+    /// @brief Waits until a socket can be read.
+    /// @param socket The socket.
+    /// @param wait How long to wait.
+    /// @return Whether it can be read.
     [[nodiscard]] bool readable(Socket socket, std::chrono::microseconds wait = std::chrono::seconds(2)) const
     {
         if (socket == invalid) {
@@ -158,13 +184,19 @@ private:
 #endif
     }
 
+    /// @brief The socket file.
     std::filesystem::path path_;
+    /// @brief The listening socket.
     Socket listener_ = invalid;
+    /// @brief Whether the socket is bound.
     bool bound_ = false;
+    /// @brief Whether the socket listens.
     bool listening_ = false;
 #if defined(_WIN32)
+    /// @brief Whether the sockets of the system were started.
     bool initialized_ = false;
 #endif
+    /// @brief The thread of the script.
     std::jthread worker_;
 };
 

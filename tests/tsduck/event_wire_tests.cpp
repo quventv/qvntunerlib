@@ -1,8 +1,10 @@
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <cstring>
+#include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,20 +19,33 @@ namespace {
 
 /// @brief Writes an event and keeps a copy of the structure and its arrays beyond the call.
 struct Written {
+    /// @brief The structure.
     qvn_td_event_details wire{};
+    /// @brief The genres.
     std::vector<std::uint8_t> content;
+    /// @brief The ratings.
     std::vector<qvn_td_rating> ratings;
+    /// @brief The components.
     std::vector<qvn_td_event_component> components;
+    /// @brief The long text.
     std::string description;
+    /// @brief The CRID of the series.
     std::string series;
+    /// @brief The CRID of the episode.
     std::string episode;
 };
 
+/// @brief Makes an event with details.
+/// @param details The details.
+/// @return The event.
 application::GuideEvent event_with(domain::EventDetails details)
 {
     return {8572, 203, domain::ServiceId(1551), 0x1234, std::chrono::sys_seconds{}, std::chrono::seconds(60), "title", "short", std::move(details)};
 }
 
+/// @brief Writes the details of an event and keeps what the structure borrows.
+/// @param event The event.
+/// @return The structure and its copies.
 Written write(const application::GuideEvent& event)
 {
     Written written;
@@ -53,6 +68,8 @@ Written write(const application::GuideEvent& event)
     return written;
 }
 
+/// @brief Makes details with every field.
+/// @return The details.
 domain::EventDetails everything()
 {
     domain::EventDetails details;
@@ -134,9 +151,13 @@ TEST_CASE("Ratings and components are read by the stride the bridge declares", "
 TEST_CASE("Details outside the contract are refused whole, each for its own reason", "[tsduck][wire][event]")
 {
     REQUIRE(EventDetailsWire().read(write(event_with(everything())).wire));
+    /// @brief A spoiled structure and the refusal expected.
     struct Case {
+        /// @brief What is wrong, for the report.
         const char* what;
+        /// @brief The refusal expected.
         EventWireRefusal reason;
+        /// @brief Spoils the structure.
         void (*spoil)(Written&);
     };
     const Case cases[]{

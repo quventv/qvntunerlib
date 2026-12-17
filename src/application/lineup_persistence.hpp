@@ -71,7 +71,9 @@ public:
             }
         }
     }
+
 private:
+    /// @brief The generation last reserved.
     std::atomic<std::uint64_t> generation_{0};
 };
 

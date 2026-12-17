@@ -38,6 +38,8 @@ public:
     /// @return The text, valid while this object lives.
     [[nodiscard]] std::string_view view() const noexcept { return text_; }
 
+    /// @brief Compares two texts.
+    /// @return `true` if both hold the same characters; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const DeviceText&, const DeviceText&) noexcept = default;
 
 private:
@@ -351,6 +353,7 @@ inline constexpr auto all_delivery_systems = [] {
     if (found == all_delivery_systems.end()) { return std::nullopt; }
     return *found;
 }
+
 /// @brief Names a modulation a frontend is stated to receive.
 enum class Modulation {
     /// @brief QPSK.
@@ -470,6 +473,7 @@ enum class PassportNotice {
     }
     std::unreachable();
 }
+
 /// @brief Holds an inclusive range of a quantity.
 struct ValueRange {
     /// @brief The lowest value.
@@ -477,6 +481,8 @@ struct ValueRange {
     /// @brief The highest value.
     std::uint64_t max;
 
+    /// @brief Compares two ranges field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const ValueRange&, const ValueRange&) noexcept = default;
 };
 
@@ -489,6 +495,8 @@ struct SystemFeatures {
     /// @brief Whether the frontend detects the error correction itself.
     std::optional<bool> fec_auto;
 
+    /// @brief Compares two sets of abilities field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const SystemFeatures&, const SystemFeatures&) noexcept = default;
 };
 
@@ -507,6 +515,8 @@ struct ReceptionSystem {
     /// @brief The optional abilities.
     SystemFeatures features;
 
+    /// @brief Compares two reception systems field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const ReceptionSystem&, const ReceptionSystem&) = default;
 };
 
@@ -521,6 +531,8 @@ struct Measure {
     /// @brief Where it is read from.
     MeasureSource source;
 
+    /// @brief Compares two measures field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const Measure&, const Measure&) noexcept = default;
 };
 
@@ -531,6 +543,8 @@ struct DriverIdentity {
     /// @brief The driver version.
     std::optional<DeviceText> version;
 
+    /// @brief Compares two driver identities field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const DriverIdentity&, const DriverIdentity&) = default;
 };
 
@@ -547,6 +561,8 @@ struct DeviceIdentity {
     /// @brief The driver.
     DriverIdentity driver;
 
+    /// @brief Compares two device identities field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const DeviceIdentity&, const DeviceIdentity&) = default;
 };
 
@@ -559,6 +575,8 @@ struct ProbeStep {
     /// @brief The failure that ended it, when it did not end well.
     std::optional<TunerError> code;
 
+    /// @brief Compares two probe steps field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const ProbeStep&, const ProbeStep&) = default;
 };
 
@@ -573,6 +591,8 @@ struct TrialResult {
     /// @brief The milliseconds the lock took, when it locked.
     std::optional<std::uint32_t> lock_millis;
 
+    /// @brief Compares two trial results field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const TrialResult&, const TrialResult&) = default;
 };
 
@@ -599,6 +619,8 @@ struct DevicePassport {
     /// @brief The trial tuning, when one was asked.
     std::optional<TrialResult> trial;
 
+    /// @brief Compares two passports field by field.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const DevicePassport&, const DevicePassport&) = default;
 };
 

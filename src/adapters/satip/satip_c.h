@@ -20,12 +20,15 @@ extern "C" {
 
 /** @brief Version one of the SAT>IP C ABI. Handles never cross allocator boundaries; callbacks borrow bytes and must not throw. */
 enum : int32_t { QVN_SI_ABI_VERSION = 1, QVN_SI_ABI_MINOR = 2 };
+/** @brief The statuses of the calls; a read also ends with idle, source ended or too slow. */
 enum : int32_t { QVN_SI_OK = 0, QVN_SI_BUSY = 1, QVN_SI_NO_SIGNAL = 2, QVN_SI_GONE = 3, QVN_SI_FAILED = 4,
     QVN_SI_PLP_REQUIRED = 5, QVN_SI_PLP_UNSUPPORTED = 6, QVN_SI_IDLE = 7, QVN_SI_SOURCE_ENDED = 8, QVN_SI_TOO_SLOW = 9, QVN_SI_INVALID_REQUEST = 10, QVN_SI_INTERNAL_FAILURE = 11, QVN_SI_CANCELLED = 12 };
 static_assert(QVN_SI_CANCELLED == 12, "cancel status ABI");
 /** @brief Asynchronous internal frontend failure notice. */
 enum : int32_t { QVN_SI_NOTICE_INTERNAL_FAILURE = 100 };
+/** @brief A reception session over one SAT>IP server. */
 typedef struct qvn_si_client qvn_si_client;
+/** @brief A SAT>IP server over the viewer callbacks. */
 typedef struct qvn_si_server qvn_si_server;
 
 /** @brief Supplies whole 188-byte packets during a call. */

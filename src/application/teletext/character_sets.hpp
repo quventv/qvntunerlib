@@ -9,18 +9,31 @@ namespace qvn::application::teletext {
 
 /// @brief Names a national option sub-set of the Latin G0 set (ETSI EN 300 706, table 36).
 enum class NationalOption : std::uint8_t {
+    /// @brief English.
     english,
+    /// @brief German.
     german,
+    /// @brief Swedish, Finnish and Hungarian.
     swedish_finnish_hungarian,
+    /// @brief Italian.
     italian,
+    /// @brief French.
     french,
+    /// @brief Portuguese and Spanish.
     portuguese_spanish,
+    /// @brief Czech and Slovak.
     czech_slovak,
+    /// @brief Polish.
     polish,
+    /// @brief Turkish.
     turkish,
+    /// @brief Serbian, Croatian and Slovenian.
     serbian_croatian_slovenian,
+    /// @brief Rumanian.
     rumanian,
+    /// @brief Estonian.
     estonian,
+    /// @brief Lettish and Lithuanian.
     lettish_lithuanian,
 };
 
@@ -45,7 +58,9 @@ public:
     [[nodiscard]] constexpr unsigned option() const noexcept { return option_; }
 
 private:
+    /// @brief The group.
     unsigned group_;
+    /// @brief The option.
     unsigned option_;
 };
 
@@ -138,6 +153,9 @@ private:
     static constexpr std::array<std::uint8_t, national_positions> positions{
         0x23, 0x24, 0x40, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x7B, 0x7C, 0x7D, 0x7E};
 
+    /// @brief Finds the place of a code among the positions a national option sub-set replaces.
+    /// @param code The seven bit code.
+    /// @return The place, or nothing for a code no sub-set replaces.
     [[nodiscard]] static constexpr std::optional<std::size_t> position_of(std::uint8_t code) noexcept
     {
         for (std::size_t at = 0; at < positions.size(); ++at) {

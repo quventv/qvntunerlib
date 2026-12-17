@@ -16,13 +16,20 @@ using qvn::cabi::testing::ThrowingSource;
 
 namespace {
 
+/// @brief Owns a catalog and destroys it.
 using CatalogHandle = std::unique_ptr<qvn_catalog, decltype(&qvn_catalog_destroy)>;
 
+/// @brief Makes a catalog over a source.
+/// @param source The source.
+/// @return The catalog.
 CatalogHandle catalog_over(std::shared_ptr<const qvn::cabi::CatalogSource> source)
 {
     return CatalogHandle(new qvn_catalog{std::move(source)}, &qvn_catalog_destroy);
 }
 
+/// @brief Makes the options of an opening.
+/// @param backend The name of the backend.
+/// @return The options, with the defaults of the interface.
 qvn_options options_for(const char* backend)
 {
     qvn_options options;

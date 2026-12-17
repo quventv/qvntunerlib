@@ -1,17 +1,21 @@
+#include <cstdint>
 #include <map>
 #include <optional>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 
+#include "../support/present.hpp"
 #include "domain/service_types.hpp"
 
 using namespace qvn::domain;
 
 TEST_CASE("Each service type the library classifies names its kind and, when it says so, its picture size", "[domain][service-types]")
 {
+    /// @brief What a service type means.
     struct Expected {
+        /// @brief The kind of the service.
         ServiceKind kind;
+        /// @brief Whether the picture is high definition, when the type says so.
         std::optional<bool> high_definition;
     };
     const std::map<std::uint8_t, Expected> listed{

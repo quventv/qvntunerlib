@@ -1,3 +1,13 @@
+<#
+.SYNOPSIS
+Proves the contracts of the native package scripts against hostile packages.
+.PARAMETER Module
+The module of the contracts under test.
+.PARAMETER Work
+A folder that exists, where the fixtures are made and removed.
+.PARAMETER Git
+The git executable, when the runner narrowed PATH.
+#>
 param([Parameter(Mandatory)] [string] $Module, [Parameter(Mandatory)] [string] $Work, [string] $Git)
 $ErrorActionPreference = 'Stop'
 # The packaging contracts read git from PATH, which a test runner may have narrowed.
@@ -9,9 +19,27 @@ $parent = (Resolve-Path -LiteralPath $Work).Path
 $fixture = Join-Path $parent ('package-contract-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $cases = 0
+<#
+.SYNOPSIS
+Fails the run when a condition does not hold.
+.PARAMETER Condition
+The condition.
+.PARAMETER Message
+What the failure says.
+#>
 function Require([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
 }
+<#
+.SYNOPSIS
+Proves that an action refuses, and counts the case.
+.PARAMETER Action
+The action, which must throw.
+.PARAMETER Name
+The hostile case, for the failure message.
+.PARAMETER Expected
+A pattern the refusal must match; empty for any refusal.
+#>
 function Refuses([scriptblock] $Action, [string] $Name, [string] $Expected = '') {
     $refused = $false
     try { & $Action | Out-Null } catch {
@@ -21,6 +49,16 @@ function Refuses([scriptblock] $Action, [string] $Name, [string] $Expected = '')
     Require $refused "Accepted hostile package case: $Name"
     $script:cases++
 }
+<#
+.SYNOPSIS
+Describes a staged file the way a manifest does.
+.PARAMETER Stage
+The folder of the stage.
+.PARAMETER Name
+The name of the file.
+.OUTPUTS
+The path, size and digest of the file.
+#>
 function Entry([string] $Stage, [string] $Name) {
     $path = Join-Path $Stage $Name
     return [ordered]@{path=$Name; size=(Get-Item -LiteralPath $path).Length;
@@ -91,6 +129,16 @@ try {
     [IO.File]::WriteAllBytes($machoFile,$fat[0..23])
     Refuses {Read-NativeMachine $machoFile} 'cut universal header' 'Truncated universal'
 
+    <#
+    .SYNOPSIS
+    Writes the lines `otool -l` prints for one load command.
+    .PARAMETER Command
+    The command.
+    .PARAMETER Field
+    The field that carries the text.
+    .PARAMETER Value
+    The text.
+    #>
     function Load([string] $Command, [string] $Field, [string] $Value) {
         @("Load command 1", "          cmd $Command", "      cmdsize 56", "         $Field $Value (offset 24)")
     }

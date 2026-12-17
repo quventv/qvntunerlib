@@ -40,6 +40,8 @@ public:
     [[nodiscard]] constexpr std::uint32_t value() const noexcept { return value_; }
 
 private:
+    /// @brief Holds a number already checked.
+    /// @param value The number.
     explicit constexpr ChannelNumber(std::uint32_t value) noexcept : value_(value) {}
 
     std::uint32_t value_;

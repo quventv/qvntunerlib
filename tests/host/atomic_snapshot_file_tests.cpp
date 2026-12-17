@@ -4,15 +4,17 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
 
-#include "scratch_path.hpp"
 #include "host/atomic_snapshot_file.hpp"
 #include "host/file_guide_persistence.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "scratch_path.hpp"
 
 namespace fs = std::filesystem;
 using qvn::host::AtomicSnapshotFile;
@@ -22,7 +24,9 @@ namespace {
 /// @brief Makes a folder for one case and removes it with everything in it.
 class Folder final {
 public:
+    /// @brief Makes the folder.
     Folder() : scratch_("qvn-snapshot-leftovers") { fs::create_directories(scratch_.path()); }
+    /// @brief Removes the folder.
     ~Folder()
     {
         std::error_code ignored;
@@ -31,9 +35,14 @@ public:
     Folder(const Folder&) = delete;
     Folder& operator=(const Folder&) = delete;
 
+    /// @brief Gets the folder.
+    /// @return The path of the folder.
     [[nodiscard]] const fs::path& path() const noexcept { return scratch_.path(); }
 
     /// @brief Writes a file and dates it as long ago as asked.
+    /// @param name The name of the file.
+    /// @param age How long ago the file was written.
+    /// @return The path of the file.
     [[nodiscard]] fs::path file(const std::string& name, std::chrono::minutes age = std::chrono::minutes(10)) const
     {
         const auto made = path() / name;
@@ -43,6 +52,7 @@ public:
     }
 
 private:
+    /// @brief The folder.
     qvn::testing::ScratchPath scratch_;
 };
 

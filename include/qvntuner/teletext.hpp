@@ -271,4 +271,5 @@ struct TeletextEvent {
 /// one at a time, a queue of 64 events, `TeletextMissed` in place of the events dropped when the sink falls behind, `TeletextEnded` last and
 /// once, and the functions of the session callable from the sink.
 using TeletextSink = Sink<TeletextEvent>;
+
 } // namespace qvntuner

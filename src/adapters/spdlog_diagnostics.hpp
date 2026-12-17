@@ -30,8 +30,9 @@ public:
     /// @brief The site a line is written under once the set is full.
     static constexpr std::string_view overflow_site = "diagnostics.overflow";
 
-    /// @brief The line and the function the logger is told, since a site names no source line.
+    /// @brief The line the logger is told, since a site names no source line.
     static constexpr int source_line = 1;
+    /// @brief The function the logger is told, since a site names no function.
     static constexpr const char* source_function = "Diagnostics";
 
     /// @brief Makes the port of a logger.
@@ -69,6 +70,9 @@ protected:
     }
 
 private:
+    /// @brief Gets the level of the logger a level of the port stands for.
+    /// @param level The level.
+    /// @return The level of the logger.
     [[nodiscard]] static spdlog::level::level_enum level_of(application::DiagnosticLevel level) noexcept
     {
         switch (level) {

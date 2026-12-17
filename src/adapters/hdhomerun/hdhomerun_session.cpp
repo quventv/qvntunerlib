@@ -26,6 +26,9 @@ constexpr std::size_t longest_source = 64;
 /// @brief The pause between two reads of the lock state.
 constexpr std::chrono::milliseconds lock_poll{100};
 
+/// @brief Makes the device handle a source names.
+/// @param source The address or identifier of the device.
+/// @return The handle, empty when the source is empty, too long or holds a zero byte, or the device could not be made.
 DeviceHandle make_device(const std::string& source)
 {
     const bool valid = !source.empty() && source.size() < longest_source && !source.contains('\0');

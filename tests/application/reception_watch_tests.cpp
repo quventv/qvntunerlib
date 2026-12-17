@@ -9,6 +9,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The instant the cases start at.
 constexpr ReceptionWatch::Clock::time_point start{1h};
 
 } // namespace

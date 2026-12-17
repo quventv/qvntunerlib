@@ -12,11 +12,18 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
+/// @brief Makes a terrestrial carrier.
+/// @param hertz The frequency.
+/// @return The carrier.
 std::shared_ptr<const qvn::domain::Multiplex> carrier(std::uint64_t hertz)
 {
     return std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt);
 }
 
+/// @brief Makes a service as a scan received it.
+/// @param number The channel number.
+/// @param hertz The frequency of its carrier.
+/// @return The service.
 ReceivedService received(std::uint32_t number, std::uint64_t hertz)
 {
     return ReceivedService{NumberedService{ScannedService{1, 1, ServiceId(static_cast<std::uint16_t>(number)), std::nullopt, "n"}, number},

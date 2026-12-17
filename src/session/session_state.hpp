@@ -13,8 +13,8 @@
 #include "application/carrier_grammar.hpp"
 #include "application/carrier_plan.hpp"
 #include "application/device_directory.hpp"
-#include "application/diagnostics.hpp"
 #include "application/channel_numbering.hpp"
+#include "application/diagnostics.hpp"
 #include "application/guide_refresh_job.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup.hpp"
@@ -23,11 +23,11 @@
 #include "application/logo_archive.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/network_clock.hpp"
+#include "application/probed_readings.hpp"
 #include "application/scan_job.hpp"
 #include "application/scan_use_case.hpp"
 #include "application/sharing_guide_tuners.hpp"
 #include "application/signal_board.hpp"
-#include "application/probed_readings.hpp"
 #include "application/signal_probe.hpp"
 #include "application/teletext/lineup_teletext_pids.hpp"
 #include "application/teletext/teletext_report_log.hpp"
@@ -41,10 +41,10 @@
 #include "session/lineup_restore.hpp"
 #include "session/roles.hpp"
 #include "session/scan_pause.hpp"
+#include "session/session_dependencies.hpp"
 #include "session/session_observation.hpp"
 #include "session/session_scans.hpp"
 #include "session/session_streams.hpp"
-#include "session/session_dependencies.hpp"
 #include "session/stream_registry.hpp"
 #include "session/stream_relay.hpp"
 #include "session/teletext_events.hpp"
@@ -107,32 +107,54 @@ struct qvntuner::Session::State {
     /// @return The snapshot.
     [[nodiscard]] qvn::session::ActivitySnapshot snapshot(qvn::session::ActivityDepth depth);
 
-
+    /// @brief Receives the lines the session, the server and its frontends write.
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;
+    /// @brief Gives the instants the waits of the session end at.
     std::shared_ptr<const qvn::application::SteadyClock> clock;
+    /// @brief The way of receiving.
     std::unique_ptr<qvn::application::TunerBackend> backend;
+    /// @brief Keeps the line-up between runs.
     std::unique_ptr<qvn::application::LineupPersistence> persistence;
+    /// @brief Receives the conditions worth knowing outside the process.
     std::unique_ptr<qvn::application::Telemetry> telemetry;
+    /// @brief Makes the identifiers of recording leases.
     std::unique_ptr<qvn::application::RecordingLeaseIds> ids;
+    /// @brief The plans a scan may ask.
     std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
+    /// @brief The plan a scan asks when none is named.
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
+    /// @brief The longest wait for a tuner to lock.
     std::chrono::milliseconds lock_wait;
+    /// @brief The logos of the channels.
     qvn::application::LogoArchive logos;
+    /// @brief Reads what a tuner can do, or null.
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
+    /// @brief Makes the SAT>IP frontends, or null.
     std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
+    /// @brief The line-up.
     qvn::application::Lineup lineup;
+    /// @brief Who holds which tuner.
     qvn::application::MultiplexSharing sharing;
+    /// @brief The events of the guide.
     qvn::application::GuideStore events;
+    /// @brief The readings of the tuners.
     qvn::application::SignalBoard signal;
+    /// @brief Gives the time of day.
     std::shared_ptr<const qvn::application::WallClock> wall;
+    /// @brief Compares the local clock with the broadcast time.
     qvn::application::NetworkClock network{*wall, *diagnostics};
+    /// @brief Makes the receptions.
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
+    /// @brief Lists the devices of the machine.
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
-    // Scanning, then streaming; each is stopped before the other goes.
+    /// @brief What the session does to learn what there is to watch; stopped before the streaming goes.
     qvn::session::SessionScans scanning;
+    /// @brief What the session does to let someone watch; stopped before the scanning goes.
     qvn::session::SessionStreams streaming;
+    /// @brief Counts the lines the log failed to write.
     std::function<std::uint64_t()> log_failures;
-    // What the session shows; made after what it reads.
+    /// @brief What the session shows; made after what it reads.
     qvn::session::SessionObservation observation;
+    /// @brief The roles lent to the components built over the session.
     qvn::session::Roles roles;
 };

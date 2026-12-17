@@ -1,16 +1,15 @@
-# Counts the handlers that catch everything and do nothing, per file.
-# Arguments: SOURCE_ROOT and KNOWN (rows "<count> <file>"); a row must be exact.
+# Counts the handlers that catch everything and do nothing.
+# Arguments: SOURCE_ROOT and KNOWN (rows "<count> <file>").
+# A row must be exact.
 cmake_minimum_required(VERSION 3.31)
+include("${CMAKE_CURRENT_LIST_DIR}/../support/ListSafe.cmake")
 
 set(silent "catch[ \t\n]*[(][.][.][.][)][ \t\n]*[{]([ \t\n]|//[^\n]*\n|/[*][^*]*[*]/)*[}]")
 file(GLOB_RECURSE sources RELATIVE "${SOURCE_ROOT}" "${SOURCE_ROOT}/*.cpp" "${SOURCE_ROOT}/*.hpp")
 set(counted)
 foreach(source IN LISTS sources)
     file(READ "${SOURCE_ROOT}/${source}" content)
-    string(REPLACE "\r" "" content "${content}")
-    string(REPLACE ";" "<semi>" content "${content}")
-    string(REPLACE "[" "<lb>" content "${content}")
-    string(REPLACE "]" "<rb>" content "${content}")
+    list_safe_text("${content}" content)
     string(REGEX MATCHALL "${silent}" found "${content}")
     list(LENGTH found count)
     if(count GREATER 0)

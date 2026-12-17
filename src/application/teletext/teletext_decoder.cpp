@@ -4,6 +4,7 @@ namespace qvn::application::teletext {
 
 namespace {
 
+/// @brief The site of the lines of the decoder.
 constexpr std::string_view site = "teletext.decoder";
 
 /// @brief How many rejected PES packets pass between two warnings.

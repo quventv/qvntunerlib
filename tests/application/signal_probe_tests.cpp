@@ -12,11 +12,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "application/probed_readings.hpp"
-#include "application/signal_probe.hpp"
 #include "../support/eventually.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/probed_readings.hpp"
+#include "application/signal_probe.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -25,15 +25,24 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
-// Receives a carrier like a reception: locks when told.
+/// @brief Receives a carrier like a reception: locks when told.
 struct Reception final : ReceptionFactory {
+    /// @brief Makes the reception.
+    /// @param board The readings a locked stream publishes to.
     explicit Reception(SignalBoard& board) : board_(board) {}
 
+    /// @brief A stream that locks when the case says so.
     class Stream final : public MultiplexStream {
     public:
+        /// @brief Makes the stream.
+        /// @param owner The reception.
+        /// @param tuner The tuner it is on.
         Stream(Reception& owner, std::size_t tuner) : owner_(owner), tuner_(tuner) {}
+
+        /// @brief Stops the stream.
         ~Stream() override { stop(); }
 
+        /// @inheritdoc
         std::expected<void, TunerError> start(const qvn::domain::Multiplex&) override
         {
             ++owner_.starts;
@@ -45,6 +54,7 @@ struct Reception final : ReceptionFactory {
             return {};
         }
 
+        /// @inheritdoc
         void stop() noexcept override
         {
             if (started_) { ++owner_.stops; }
@@ -52,36 +62,49 @@ struct Reception final : ReceptionFactory {
         }
 
     private:
+        /// @brief The reception.
         Reception& owner_;
+        /// @brief The tuner the stream is on.
         std::size_t tuner_;
+        /// @brief Whether the stream started.
         bool started_ = false;
     };
 
+    /// @inheritdoc
     std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut&) override
     {
         if (gives_none.load()) { return {}; }
         return std::make_unique<Stream>(*this, tuner);
     }
+    /// @inheritdoc
     std::unique_ptr<ServiceFilter> filter(qvn::domain::ServiceId) override { return {}; }
 
+    /// @brief The readings a locked stream publishes to.
     SignalBoard& board_;
+    /// @brief Whether a stream locks.
     std::atomic<bool> locks{false};
+    /// @brief Whether starting a stream throws.
     std::atomic<bool> throws{false};
+    /// @brief Whether no stream is made.
     std::atomic<bool> gives_none{false};
+    /// @brief The streams started.
     std::atomic<int> starts{0};
+    /// @brief The streams stopped.
     std::atomic<int> stops{0};
-    // Runs on the probe thread at each stream start.
+    /// @brief Runs on the probe thread at each stream start.
     std::function<void()> on_start;
 };
 
+/// @brief What a case needs to run a probe.
 struct Rig {
+    /// @brief Makes the rig.
+    /// @param tuners The number of tuners.
     explicit Rig(std::size_t tuners = 1)
         : sharing(tuners, 5s), board(tuners), reception(board),
           probe(sharing, reception, board, diagnostics, clock, SignalProbe::Timing{100ms, 2000ms, 300'000ms})
     {
     }
 
-    // Moves the clock and waits for the probe to look.
     /// @brief Moves the clock once the probe waits for it, so that no reading of the clock falls after the move.
     /// @param total How far.
     void advance(std::chrono::milliseconds total)
@@ -90,14 +113,21 @@ struct Rig {
         clock.advance(total);
     }
 
+    /// @brief The carrier probed.
     std::shared_ptr<const TerrestrialMultiplex> carrier = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
+    /// @brief Takes the lines of the probe.
     qvn::testing::RecordingDiagnostics diagnostics;
+    /// @brief The clock of the case.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief Who holds which tuner.
     MultiplexSharing sharing;
+    /// @brief The readings of the tuners.
     SignalBoard board;
+    /// @brief The reception.
     Reception reception;
+    /// @brief The probe under test.
     SignalProbe probe;
-    /// The pauses the probe has been waited for in.
+    /// @brief The pauses the probe has been waited for in.
     std::size_t parked = 0;
 };
 

@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <expected>
 #include <optional>
 
@@ -16,37 +17,51 @@ namespace {
 /// @brief Says the scan runs or not, as a case sets.
 class SetScan final : public application::ScanStatusSource {
 public:
+    /// @inheritdoc
     [[nodiscard]] application::ScanStatus status() const override
     {
         application::ScanStatus status;
         status.running = running;
         return status;
     }
+    /// @brief Whether the scan runs.
     std::atomic<bool> running{true};
 };
 
 /// @brief Counts the starts and refuses when told to.
 class CountingRefresh final : public application::GuideRefreshControl {
 public:
+    /// @inheritdoc
     std::expected<void, GuideRefreshStartError> start() override
     {
         ++starts;
         if (refusal) { return std::unexpected(*refusal); }
         return {};
     }
+    /// @inheritdoc
     void request_stop() noexcept override {}
+    /// @inheritdoc
     [[nodiscard]] application::GuideRefreshStatus status() const override { return {}; }
 
+    /// @brief How many starts were asked.
     int starts = 0;
+    /// @brief The refusal a start gives, or nothing to accept it.
     std::optional<GuideRefreshStartError> refusal;
 };
 
+/// @brief The first refresh over a scan and a refresh it can set.
 struct Fixture {
+    /// @brief Makes the first refresh.
+    /// @param wanted Whether the guide held no event.
     explicit Fixture(FirstRefresh wanted) : first(scans, refresh, diagnostics, wanted) {}
 
+    /// @brief The scan.
     SetScan scans;
+    /// @brief The refresh.
     CountingRefresh refresh;
+    /// @brief The lines written.
     testing::RecordingDiagnostics diagnostics;
+    /// @brief The first refresh.
     host::FirstGuideRefresh first;
 };
 
@@ -116,6 +131,7 @@ TEST_CASE("A refresh that is refused is not asked again and the refusal is writt
     CHECK(fixture.refresh.starts == 1);
     CHECK(fixture.diagnostics.last_message("guide.first_refresh_refused") == "The first guide refresh was not started: guide.refresh_empty_lineup.");
 }
+
 TEST_CASE("A refusal for want of a worker is asked again at the next poll, and a start ends the asking", "[host][guide][first-refresh]")
 {
     Fixture fixture(FirstRefresh::wanted);

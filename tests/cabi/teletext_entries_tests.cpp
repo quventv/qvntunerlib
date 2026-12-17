@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -19,6 +20,10 @@ namespace {
 
 using qvntuner::TeletextAddress;
 
+/// @brief Makes the address of a page.
+/// @param magazine The magazine, 1 to 8.
+/// @param page The page number.
+/// @return The address.
 TeletextAddress address_of(std::uint8_t magazine, std::uint8_t page)
 {
     return TeletextAddress::from_parts(magazine, page).value();
@@ -43,6 +48,29 @@ const qvn_teletext_page& marked_page()
     static const qvn_teletext_page shared = make_marked_page();
     return shared;
 }
+
+/// @brief Keeps a copy of what a subscription's function was given.
+struct Heard {
+    /// @brief The events, in order.
+    std::vector<qvn_teletext_event> events;
+    /// @brief The lines of each event, copied.
+    std::vector<std::vector<std::string>> lines;
+    /// @brief Whether the lines of each event ended in a null pointer.
+    std::vector<bool> terminated;
+
+    /// @brief The function the library calls.
+    /// @param user The `Heard` of the case.
+    /// @param event The record, valid during the call only.
+    static void take(void* user, const qvn_teletext_event* event)
+    {
+        auto& heard = *static_cast<Heard*>(user);
+        heard.events.push_back(*event);
+        std::vector<std::string> copied;
+        for (std::uint32_t at = 0; at < event->line_count; ++at) { copied.emplace_back(event->lines[at]); }
+        heard.lines.push_back(std::move(copied));
+        heard.terminated.push_back(event->lines == nullptr || event->lines[event->line_count] == nullptr);
+    }
+};
 
 } // namespace
 
@@ -213,27 +241,6 @@ TEST_CASE("An index lists its pages with the sub-codes of each and refuses what 
     CHECK(qvn_teletext_index_sequence(nullptr) == 0);
     qvn_teletext_index_destroy(nullptr);
 }
-
-namespace {
-
-/// @brief Keeps a copy of what a subscription's function was given.
-struct Heard {
-    std::vector<qvn_teletext_event> events;
-    std::vector<std::vector<std::string>> lines;
-    std::vector<bool> terminated;
-
-    static void take(void* user, const qvn_teletext_event* event)
-    {
-        auto& heard = *static_cast<Heard*>(user);
-        heard.events.push_back(*event);
-        std::vector<std::string> copied;
-        for (std::uint32_t at = 0; at < event->line_count; ++at) { copied.emplace_back(event->lines[at]); }
-        heard.lines.push_back(std::move(copied));
-        heard.terminated.push_back(event->lines == nullptr || event->lines[event->line_count] == nullptr);
-    }
-};
-
-} // namespace
 
 TEST_CASE("Each event of a teletext subscription becomes its numbered record", "[cabi][teletext][events]")
 {

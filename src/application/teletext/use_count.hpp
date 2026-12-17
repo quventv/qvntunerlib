@@ -79,7 +79,9 @@ private:
     /// @brief The value of the count once the object has retired; no number of users reaches it.
     static constexpr std::uint64_t retired = std::uint64_t{1} << 62;
 
+    /// @brief The users counted, or a value from `retired` up once the object retired.
     std::atomic<std::uint64_t> users_{1};
+    /// @brief The instant of the last use, in ticks of the clock.
     std::atomic<Clock::rep> last_used_;
 };
 

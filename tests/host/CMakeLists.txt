@@ -53,7 +53,8 @@ if(TARGET qvn_example_scan)
 endif()
 find_program(QVN_HOST_POWERSHELL NAMES pwsh)
 if(QVN_HOST_POWERSHELL)
-    # The Windows test runner leaves only the system folders on PATH; without git the checkout cases fail, not the configure.
+    # The Windows runner leaves only system folders on PATH.
+    # Without git the checkout cases fail, not the configure.
     find_package(Git)
     set(_qvn_git_argument)
     if(GIT_FOUND)
@@ -108,7 +109,8 @@ if(WIN32 AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP AND TARGET qvn::tsduck)
     set_tests_properties(qvn_host_child_process PROPERTIES TIMEOUT 90)
 endif()
 
-# The Windows-only console and ABI fixtures stay out; a host without a bridge has no recording backend.
+# The Windows-only console and ABI fixtures stay out.
+# A host without a bridge has no recording backend.
 if(APPLE AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP AND (TARGET qvn_tsduck_bridge OR QVN_TSDUCK_BRIDGE_DIR))
     add_test(NAME qvn_host_child_process
         COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File ${CMAKE_CURRENT_SOURCE_DIR}/child-process.ps1

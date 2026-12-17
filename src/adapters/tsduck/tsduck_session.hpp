@@ -29,9 +29,11 @@ public:
     /// @brief Makes the session of one device; the device is opened by the first tune.
     /// @param device The device as TSDuck names it, such as ":0" for the first adapter.
     /// @param lock_wait The longest wait for a lock.
+    /// @param platform The platform; it outlives the session.
     TsduckSession(std::string device, std::chrono::milliseconds lock_wait, const TsduckPlatform& platform);
 
     /// @brief Whether the platform requires independent NIT confirmation of a pipe.
+    /// @return Whether it does.
     [[nodiscard]] PipeConfirmation pipe_confirmation() const noexcept;
 
     /// @brief Closes the device.
@@ -100,6 +102,7 @@ public:
     [[nodiscard]] application::StreamCounts received() const noexcept;
 
     /// @brief Reads calibrated platform signal information, if available.
+    /// @return The reading, or nothing.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();
 
     /// @brief Forgets the last failure.
@@ -120,6 +123,9 @@ public:
 private:
     class State;
 
+    /// @brief Opens the device when needed and tunes it, without starting it.
+    /// @param multiplex The multiplex.
+    /// @return Nothing once tuned, or why not.
     [[nodiscard]] std::expected<void, application::TunerError> tune_carrier(const domain::Multiplex& multiplex);
 
     std::unique_ptr<State> state_;

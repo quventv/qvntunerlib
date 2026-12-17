@@ -2,27 +2,28 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "application/band_plan_registry.hpp"
 #include "application/channel_streams.hpp"
 #include "application/component_pick.hpp"
-#include "qvntuner/selection.hpp"
 #include "application/device_directory.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
 #include "application/guide_now.hpp"
 #include "application/guide_refresh.hpp"
-#include "application/network_clock.hpp"
-#include "application/teletext/page_cache.hpp"
-#include "application/teletext/subtitle_extractor.hpp"
 #include "application/lineup.hpp"
 #include "application/logo_archive.hpp"
+#include "application/network_clock.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
-#include "domain/event_details.hpp"
+#include "application/teletext/page_cache.hpp"
+#include "application/teletext/subtitle_extractor.hpp"
 #include "application/tuner_usage.hpp"
+#include "domain/event_details.hpp"
 #include "domain/service_component.hpp"
 #include "domain/service_details.hpp"
 #include "qvntuner/devices.hpp"
@@ -30,9 +31,10 @@
 #include "qvntuner/logo.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
+#include "qvntuner/selection.hpp"
 #include "qvntuner/service.hpp"
-#include "qvntuner/tuners.hpp"
 #include "qvntuner/teletext.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::session {

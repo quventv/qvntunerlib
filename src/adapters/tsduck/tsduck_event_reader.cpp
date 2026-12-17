@@ -19,14 +19,20 @@ namespace qvn::adapters {
 
 namespace {
 
+/// @brief The PID and the table identifiers of the event information tables, in ETSI EN 300 468.
 constexpr ts::PID event_information_pid = 0x0012;
 constexpr std::uint8_t first_event_table = 0x4E;
 constexpr std::uint8_t last_event_table = 0x6F;
+/// @brief The PID and the table identifiers of the time and date table and the time offset table.
 constexpr ts::PID time_pid = 0x0014;
 constexpr std::uint8_t time_and_date_table = 0x70;
 constexpr std::uint8_t time_offset_table = 0x73;
+/// @brief The bytes of an event entry before its descriptors.
 constexpr std::size_t event_header = 12;
 
+/// @brief Reads a big-endian word.
+/// @param at The first of two bytes.
+/// @return The word.
 [[nodiscard]] std::uint16_t word(const std::uint8_t* at)
 {
     return static_cast<std::uint16_t>((at[0] << 8) | at[1]);
@@ -34,8 +40,11 @@ constexpr std::size_t event_header = 12;
 
 } // namespace
 
+/// @brief Demultiplexes the event information sections and the time sections of a stream, and decodes their events.
 class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
+    /// @brief Makes the reader that writes no line.
+    /// @param accept Takes each event read.
     explicit Sections(std::function<void(application::GuideEvent)> accept)
         : accept_(std::move(accept)), diagnostics_(quiet_), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, quiet_)
@@ -43,6 +52,9 @@ public:
         demux_.addPID(event_information_pid);
     }
 
+    /// @brief Makes the reader that writes what it leaves out to a sink.
+    /// @param accept Takes each event read.
+    /// @param diagnostics Takes the lines; it outlives the reader.
     Sections(std::function<void(application::GuideEvent)> accept, application::Diagnostics& diagnostics)
         : accept_(std::move(accept)), diagnostics_(diagnostics), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, diagnostics)
@@ -58,6 +70,8 @@ public:
         demux_.addPID(time_pid);
     }
 
+    /// @brief Feeds the packets of the event and time PIDs to the demultiplexer.
+    /// @param packets Whole transport packets; other PIDs and a partial packet at the end are passed over.
     void read(std::span<const std::uint8_t> packets)
     {
         for (std::size_t at = 0; at + ts::PKT_SIZE <= packets.size(); at += ts::PKT_SIZE) {
@@ -72,6 +86,7 @@ public:
     }
 
 private:
+    /// @inheritdoc
     void handleSection(ts::SectionDemux&, const ts::Section& section) override
     {
         if (section.sourcePID() == time_pid) {

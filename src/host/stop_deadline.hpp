@@ -26,6 +26,7 @@ public:
     StopDeadline(std::function<bool()> stopping, std::function<void()> expired, std::chrono::milliseconds grace, const application::SteadyClock& clock);
 
 private:
+    /// @brief The thread that waits for the stop and then for the grace.
     std::jthread watchdog_;
 };
 

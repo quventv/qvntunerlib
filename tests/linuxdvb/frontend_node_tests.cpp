@@ -1,6 +1,8 @@
+#include <cstddef>
+#include <string>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-#include <string>
 
 #include "../support/present.hpp"
 #include "adapters/linuxdvb/frontend_node.hpp"
@@ -9,9 +11,13 @@ using qvn::adapters::linuxdvb::FrontendNode;
 
 TEST_CASE("A frontend node is read from its device name", "[linuxdvb][node]")
 {
+    /// @brief A device name and the numbers it names.
     struct Case {
+        /// @brief The name.
         std::string name;
+        /// @brief The adapter.
         std::size_t adapter;
+        /// @brief The frontend.
         std::size_t frontend;
     };
     const auto each = GENERATE(Case{"/dev/dvb/adapter0/frontend0", 0, 0}, Case{"/dev/dvb/adapter12/frontend3", 12, 3},

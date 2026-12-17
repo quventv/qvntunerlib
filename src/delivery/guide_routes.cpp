@@ -1,13 +1,12 @@
 #include "delivery/guide_routes.hpp"
 
-#include <string>
-#include <string_view>
-#include <utility>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "application/channel_number.hpp"
 #include "application/decimal_text.hpp"
@@ -40,7 +39,7 @@ std::optional<std::chrono::sys_seconds> instant_param(const httplib::Request& re
     return std::chrono::sys_seconds(std::chrono::seconds(*seconds));
 }
 
-}
+} // namespace
 
 GuideRoutes::GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
     const application::WallClock& clock, std::shared_ptr<application::Diagnostics> diagnostics)

@@ -1,21 +1,26 @@
-#include "../support/scratch_path.hpp"
-#include "../support/quiet_parts.hpp"
-#include "../support/recording_telemetry.hpp"
-#include "../support/recording_diagnostics.hpp"
 #include <algorithm>
-#include <chrono>
 #include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <initializer_list>
 #include <map>
 #include <memory>
-#include <random>
-#include <string>
+#include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
+#include "../support/quiet_parts.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
+#include "../support/scratch_path.hpp"
 #include "adapters/tsduck/ts_file_reception.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -39,8 +44,10 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
+/// @brief Bytes of a recording.
 using Bytes = std::vector<std::uint8_t>;
 
+/// @brief The carrier the cases tune.
 const TerrestrialMultiplex any_carrier(Frequency::from_hertz(474'000'000).value(), 8'000'000u, std::nullopt);
 
 /// @brief Makes the port of a case that reads no diagnostics.
@@ -52,6 +59,9 @@ std::shared_ptr<qvn::application::Diagnostics> silent_port()
 /// @brief Owns a temporary recording for one case.
 class Recording final {
 public:
+    /// @brief Writes the recording.
+    /// @param bytes The contents.
+    /// @param name The label of the directory; the directory itself is unique.
     explicit Recording(const Bytes& bytes, const std::string& name)
         : directory_(qvn::testing::ScratchPath("qvn-" + name).path()),
           path_(directory_ / "recording.ts")
@@ -68,23 +78,34 @@ public:
         }
     }
 
+    /// @brief Removes the recording.
     ~Recording() { remove(); }
     Recording(const Recording&) = delete;
     Recording& operator=(const Recording&) = delete;
 
+    /// @brief Names the recording.
+    /// @return The path of the file.
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
 
 private:
+    /// @brief Removes the file and its directory, whatever is left.
     void remove() noexcept
     {
         std::error_code ignored;
         std::filesystem::remove(path_, ignored);
         std::filesystem::remove(directory_, ignored);
     }
+
+    /// @brief The directory of the recording.
     std::filesystem::path directory_;
+    /// @brief The file of the recording.
     std::filesystem::path path_;
 };
 
+/// @brief Appends the packets of a table.
+/// @param bytes The recording.
+/// @param table The table.
+/// @param pid The packet identifier.
 void append(Bytes& bytes, const ts::AbstractTable& table, ts::PID pid)
 {
     ts::DuckContext duck;
@@ -97,6 +118,9 @@ void append(Bytes& bytes, const ts::AbstractTable& table, ts::PID pid)
     }
 }
 
+/// @brief Appends null packets.
+/// @param bytes The recording.
+/// @param packets How many packets.
 void fill(Bytes& bytes, std::size_t packets)
 {
     for (std::size_t at = 0; at < packets; ++at) {
@@ -116,8 +140,13 @@ Bytes under(std::uint32_t specifier, std::initializer_list<std::uint8_t> body)
     return bytes;
 }
 
+/// @brief The private data specifier of the channel numbers.
 constexpr std::uint32_t eacem = 0x00000028;
 
+/// @brief Builds a multiplex of two services with an optional network table.
+/// @param numbers The descriptors of the own transport stream in the network table; none for no network table.
+/// @param other_network The descriptors of a transport stream of another original network.
+/// @return The packets.
 Bytes described_multiplex(std::span<const std::uint8_t> numbers, std::span<const std::uint8_t> other_network = {})
 {
     ts::DuckContext duck;
@@ -139,6 +168,10 @@ Bytes described_multiplex(std::span<const std::uint8_t> numbers, std::span<const
     return bytes;
 }
 
+/// @brief Builds two packets with a clock reference each, apart by a number of packets.
+/// @param ticks_between The ticks between the two references.
+/// @param packets_between The packets between the two references.
+/// @return The packets.
 Bytes clocked(std::uint64_t ticks_between, std::size_t packets_between)
 {
     Bytes bytes;
@@ -153,6 +186,21 @@ Bytes clocked(std::uint64_t ticks_between, std::size_t packets_between)
     }
     return bytes;
 }
+
+/// @brief Counts stream outcome notifications.
+class CountStreamDiagnostic final : public qvn::application::StreamDiagnostic {
+public:
+    /// @inheritdoc
+    void ended() noexcept override { ++normal; }
+    /// @inheritdoc
+    void failed(TunerError reason, std::string_view) noexcept override { last = reason; ++failures; }
+    /// @brief How many streams ended normally.
+    std::atomic<int> normal{0};
+    /// @brief How many streams failed.
+    std::atomic<int> failures{0};
+    /// @brief The reason of the last failure.
+    std::atomic<TunerError> last{TunerError::busy};
+};
 
 } // namespace
 
@@ -172,6 +220,7 @@ TEST_CASE("Independent recordings with the same label retain their own contents 
     CHECK_FALSE(std::filesystem::exists(retired.parent_path()));
     CHECK(std::filesystem::exists(first.path()));
 }
+
 TEST_CASE("A recording lists the services it describes, numbered as its network says", "[tsduck][file]")
 {
     const Bytes numbers = under(eacem, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
@@ -363,18 +412,6 @@ TEST_CASE("Stopping a slow recorded replay does not wait for its next packet dea
     const auto ended = reader->read(0ms);
     REQUIRE_FALSE(ended);
     CHECK(ended.error() == qvn::application::StreamEnd::source_ended);
-}
-
-namespace {
-/// @brief Counts stream outcome notifications.
-class CountStreamDiagnostic final : public qvn::application::StreamDiagnostic {
-public:
-    void ended() noexcept override { ++normal; }
-    void failed(TunerError reason, std::string_view) noexcept override { last = reason; ++failures; }
-    std::atomic<int> normal{0};
-    std::atomic<int> failures{0};
-    std::atomic<TunerError> last{TunerError::busy};
-};
 }
 
 TEST_CASE("Replay reports normal shutdown and callback failures without throwing from its thread", "[tsduck][file][diagnostic]")

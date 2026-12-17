@@ -28,6 +28,7 @@ public:
     [[nodiscard]] std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override;
 
 private:
+    /// @brief The line-up served.
     const LineupSource& lineup_;
 };
 

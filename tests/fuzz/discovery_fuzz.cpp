@@ -1,4 +1,4 @@
-// Any datagram a stranger sends to the discovery port.
+/// @file Fuzzes any datagram a stranger sends to the discovery port.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -7,6 +7,10 @@
 
 #include "delivery/hdhomerun_discovery.hpp"
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     const qvn::delivery::HdHomeRunDiscovery device(0x10AB12CD, 1);

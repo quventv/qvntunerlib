@@ -6,10 +6,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "refusal.hpp"
-
 #include "../support/eventually.hpp"
 #include "application/multiplex_sharing.hpp"
+#include "refusal.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -17,30 +16,40 @@ using qvn::domain::Frequency;
 
 namespace {
 
-// A claim a viewer may not take cannot be leased.
+/// @brief Names a claim that can be leased with a multiplex; a probe cannot.
+/// @tparam Claim The claim.
 template <class Claim>
 concept CanLease = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.template lease<Claim>(key); };
 static_assert(!CanLease<ProbeClaim>);
 
+/// @brief Makes the key of a terrestrial multiplex.
+/// @param hertz The frequency.
+/// @return The key.
 MultiplexKey mux(std::uint64_t hertz)
 {
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, std::nullopt));
 }
 
-// Plays a probe holder: gives the tuner up when taken.
+/// @brief Plays a probe holder: gives the tuner up when taken.
 class ProbeHolder {
 public:
+    /// @brief Holds a lease and watches it.
+    /// @param lease The lease of the probe.
     explicit ProbeHolder(Lease<ProbeClaim> lease) : lease_(std::move(lease)), watcher_([this](const std::stop_token& stop) { watch(stop); }) {}
 
+    /// @brief Stops watching.
     ~ProbeHolder() { watcher_.request_stop(); }
 
-    // Waits until the holder has given the tuner up.
+    /// @brief Waits until the holder has given the tuner up.
+    /// @return `true` if it did in time; otherwise, `false`.
     [[nodiscard]] bool wait_released() const
     {
         return qvn::testing::eventually([this] { return released_.load(); });
     }
 
 private:
+    /// @brief Gives the lease up once it is revoked.
+    /// @param stop The request to stop.
     void watch(const std::stop_token& stop)
     {
         while (!stop.stop_requested()) {
@@ -53,8 +62,11 @@ private:
         }
     }
 
+    /// @brief The lease of the probe.
     std::optional<Lease<ProbeClaim>> lease_;
+    /// @brief Whether the lease was given up.
     std::atomic<bool> released_{false};
+    /// @brief The thread that watches the lease.
     std::jthread watcher_;
 };
 

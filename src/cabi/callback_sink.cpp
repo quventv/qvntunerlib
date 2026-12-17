@@ -70,8 +70,14 @@ struct Callback<qvntuner::EndedEvent> {
 /// @brief Calls the function of the caller that stands for the alternative a body holds; a function that is null is skipped.
 class Calls final {
 public:
+    /// @brief Makes the calls of one event.
+    /// @param callbacks The functions of the caller.
+    /// @param sequence The number of the event.
     Calls(const qvn_event_callbacks& callbacks, std::uint64_t sequence) noexcept : callbacks_(callbacks), sequence_(sequence) {}
 
+    /// @brief Calls the function that stands for the event, when one was given.
+    /// @tparam TEvent The alternative of the event body.
+    /// @param event The event.
     template <class TEvent>
     void operator()(const TEvent& event) const noexcept
     {
@@ -82,11 +88,16 @@ public:
     }
 
 private:
+    /// @brief The functions of the caller.
     const qvn_event_callbacks& callbacks_;
+    /// @brief The number of the event.
     std::uint64_t sequence_;
 };
 
 /// @brief Collects the kinds whose function is set, over every alternative of the body.
+/// @tparam TEvents The alternatives of the event body.
+/// @param callbacks The functions of the caller.
+/// @return The kinds.
 template <class... TEvents>
 qvntuner::EventKinds kinds_of(const qvn_event_callbacks& callbacks, const std::variant<TEvents...>*) noexcept
 {

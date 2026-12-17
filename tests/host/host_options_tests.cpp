@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,17 +11,20 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
-#include "scratch_path.hpp"
-#include "present.hpp"
-#include "host/host_options.hpp"
 #include "application/multiplex_key.hpp"
+#include "host/host_options.hpp"
+#include "present.hpp"
 #include "refusal.hpp"
+#include "scratch_path.hpp"
 
 using Catch::Matchers::ContainsSubstring;
 using qvn::host::HostOptionsReader;
 
 namespace {
 
+/// @brief Reads a command line.
+/// @param arguments The arguments.
+/// @return The options, or the refusal.
 auto read(std::vector<std::string_view> arguments)
 {
     return HostOptionsReader().read(arguments);
@@ -150,6 +155,7 @@ TEST_CASE("An unknown option and an option left without its value are refused", 
     CHECK(refusal_of(read({"--carrier", "546000000", "--port"})) == "missing value of --port");
     CHECK(refusal_of(read({"--carrier"})) == "missing value of --carrier");
 }
+
 TEST_CASE("The guide port and the listening time are read, and their bounds refused by name", "[host][options]")
 {
     const auto options = read({"--carrier", "546000000", "--api-port", "6000", "--guide-seconds", "0"});
@@ -166,6 +172,7 @@ TEST_CASE("The guide port and the listening time are read, and their bounds refu
     CHECK(refusal_of(read({"--carrier", "546000000", "--api-port", "5004"})) == "--port and --api-port name one port");
     CHECK(refusal_of(read({"--carrier", "546000000", "--port", "7000", "--api-port", "7000"})) == "--port and --api-port name one port");
 }
+
 TEST_CASE("A recording takes the place of the carriers, and the two together are refused", "[host][options]")
 {
     const auto options = read({"--emulate", "mux.ts"});
@@ -177,6 +184,7 @@ TEST_CASE("A recording takes the place of the carriers, and the two together are
     CHECK_THAT(read({"--emulate", ""}).error(), ContainsSubstring("--emulate"));
     CHECK(refusal_of(read({"--emulate"})) == "missing value of --emulate");
 }
+
 TEST_CASE("A backend is asked by a lower-case word, and a recording chooses its own", "[host][options]")
 {
     CHECK(read({"--carrier", "546000000"})->backend == "tsduck");
@@ -193,6 +201,7 @@ TEST_CASE("A backend is asked by a lower-case word, and a recording chooses its 
         CHECK_THAT(read({"--carrier", "546000000", "--backend", name}).error(), ContainsSubstring("--backend"));
     }
 }
+
 TEST_CASE("Configuration and command line share validation and command line precedence", "[host][options]")
 {
     const std::vector<std::string_view> command{"--carrier", "682000000", "--name", "Office", "--no-discovery"};

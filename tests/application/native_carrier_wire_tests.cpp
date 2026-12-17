@@ -1,7 +1,10 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "adapters/native_carrier_wire.hpp"
 
@@ -9,11 +12,18 @@ using namespace qvn;
 
 namespace {
 
+/// @brief A terrestrial carrier as the wire holds it.
 constexpr qvn_native_carrier terrestrial{546'000'000, 8'000'000, 0, QVN_NATIVE_TERRESTRIAL, -1, 0, 0};
+/// @brief A cable carrier as the wire holds it.
 constexpr qvn_native_carrier cable{114'000'000, 0, 6'900'000, QVN_NATIVE_CABLE, -1, 0, 0};
+/// @brief A satellite carrier as the wire holds it.
 constexpr qvn_native_carrier satellite{11'700'000'000, 0, 27'500'000, QVN_NATIVE_SATELLITE, -1, QVN_NATIVE_VERTICAL, 1};
+/// @brief An ATSC carrier as the wire holds it.
 constexpr qvn_native_carrier atsc{546'000'000, 0, 0, QVN_NATIVE_ATSC, -1, 0, 0};
 
+/// @brief Makes a frequency.
+/// @param value The frequency in hertz.
+/// @return The frequency.
 domain::Frequency hertz(std::uint64_t value)
 {
     return domain::Frequency::from_hertz(value).value();

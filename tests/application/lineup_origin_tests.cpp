@@ -6,14 +6,19 @@
 
 #include "application/lineup.hpp"
 
-namespace {
 using namespace qvn;
 
+namespace {
+
+/// @brief Makes a channel.
+/// @param number The channel number.
+/// @return The channel.
 application::Channel channel(std::uint32_t number)
 {
     const auto carrier = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546'000'000).value(), 8'000'000, std::nullopt);
     return {{application::ScannedService{12, 34, domain::ServiceId(static_cast<std::uint16_t>(number)), std::nullopt, "Fixture"}, number}, carrier};
 }
+
 } // namespace
 
 TEST_CASE("An empty unsuccessful scan cannot erase a restored line-up", "[application][lineup]")

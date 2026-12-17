@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -23,6 +24,9 @@ namespace qvn::testing {
 /// @brief A raw HTTP peer confined to a frontend's ephemeral loopback port.
 class LoopbackHttpPeer final {
 public:
+    /// @brief Connects to a port of the loopback address.
+    /// @param port The port.
+    /// @param receive_buffer The size of the receive buffer to ask for, or 0 for the default.
     explicit LoopbackHttpPeer(std::uint16_t port, int receive_buffer = 0)
     {
 #if defined(_WIN32)
@@ -50,6 +54,7 @@ public:
         connected_ = ::connect(socket_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
     }
 
+    /// @brief Closes the connection.
     ~LoopbackHttpPeer()
     {
         if (socket_ != invalid) {
@@ -69,16 +74,24 @@ public:
     LoopbackHttpPeer(const LoopbackHttpPeer&) = delete;
     LoopbackHttpPeer& operator=(const LoopbackHttpPeer&) = delete;
 
+    /// @brief Tells whether the connection was made.
+    /// @return `true` if it was; otherwise `false`.
     [[nodiscard]] bool connected() const noexcept { return connected_; }
+    /// @brief Tells whether the server closed the connection.
+    /// @return `true` if it did; otherwise `false`.
     [[nodiscard]] bool closed() const noexcept { return closed_; }
 
     /// @brief Sends a bounded fixture request.
+    /// @param bytes The request.
+    /// @return `true` if all the bytes were sent; otherwise `false`.
     [[nodiscard]] bool send(std::string_view bytes)
     {
         return RawSend().all(socket_, bytes);
     }
 
     /// @brief Reads the answer until closure, timeout or the fixture byte bound.
+    /// @param wait How long to wait at most.
+    /// @return The bytes read.
     [[nodiscard]] std::string read(std::chrono::milliseconds wait)
     {
         const auto deadline = std::chrono::steady_clock::now() + wait;
@@ -119,15 +132,23 @@ public:
 
 private:
 #if defined(_WIN32)
+    /// @brief The type of a socket.
     using Handle = SOCKET;
+    /// @brief The value of no socket.
     static constexpr Handle invalid = INVALID_SOCKET;
+    /// @brief Whether the socket library was started.
     bool ready_ = false;
 #else
+    /// @brief The type of a socket.
     using Handle = int;
+    /// @brief The value of no socket.
     static constexpr Handle invalid = -1;
 #endif
+    /// @brief The socket of the connection.
     Handle socket_ = invalid;
+    /// @brief Whether the connection was made.
     bool connected_ = false;
+    /// @brief Whether the server closed the connection.
     bool closed_ = false;
 };
 

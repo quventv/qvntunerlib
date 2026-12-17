@@ -1,12 +1,19 @@
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <utility>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
-#include <stdexcept>
 
+#include "../support/precondition_trap.hpp"
+#include "../support/present.hpp"
 #include "application/teletext/pes_reader.hpp"
 #include "teletext_stream_builder.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::teletext::TeletextDataUnitReader;
@@ -15,12 +22,35 @@ using application::teletext::TeletextReadStats;
 
 namespace {
 
+/// @brief The packet identifier the readers follow.
 constexpr std::uint16_t pid = 0x1234;
 
 /// @brief Feeds transport packets to a reader.
 void feed_all(TeletextPesReader& reader, const std::vector<std::array<std::uint8_t, 188>>& packets)
 {
     for (const auto& each : packets) { reader.feed(each); }
+}
+
+/// @brief Writes the PES packet of a teletext stream with an exact size, the units after the first one being stuffing.
+/// @param build Writes the units.
+/// @param size The size of the PES packet, prefix included; at least 58.
+/// @param stated_length Whether the packet states its length.
+/// @return The packet.
+std::vector<std::uint8_t> pes_of_size(const testing::TeletextStreamBuilder& build, std::size_t size, bool stated_length)
+{
+    constexpr std::size_t fixed = 6 + 3 + 1;
+    std::vector<std::vector<std::uint8_t>> units{build.unit(1, 1, build.block(1))};
+    std::size_t left = size - fixed - units.front().size();
+    while (left > 0) {
+        std::size_t chunk = std::min<std::size_t>(left, 257);
+        if (left - chunk == 1) { --chunk; }
+        std::vector<std::uint8_t> stuffing(chunk, 0x00);
+        stuffing[0] = 0xFF;
+        stuffing[1] = static_cast<std::uint8_t>(chunk - 2);
+        units.push_back(std::move(stuffing));
+        left -= chunk;
+    }
+    return build.pes(units, stated_length);
 }
 
 } // namespace
@@ -373,6 +403,7 @@ TEST_CASE("A PES packet read after a scrambled one is read whole", "[teletext][r
     CHECK(sink.packets[0].row == 2);
     CHECK(stats.scrambled_transport_packets == 1);
 }
+
 TEST_CASE("A packet that is not a transport packet of the PID is counted and left", "[teletext][reader]")
 {
     const testing::TeletextStreamBuilder build;
@@ -619,6 +650,7 @@ TEST_CASE("A time stamp followed by a decoding time stamp is read", "[teletext][
     REQUIRE(sink.packets.size() == 1);
     CHECK(qvn::testing::present(sink.packets[0].pts) == 4'000'000);
 }
+
 TEST_CASE("A counter jump the adaptation field announces is not a gap and the PES packet goes on", "[teletext][reader]")
 {
     const testing::TeletextStreamBuilder build;
@@ -698,32 +730,6 @@ TEST_CASE("A damaged transport packet of a reserved control or with an adaptatio
     CHECK(stats.malformed_transport_packets == 1);
     CHECK(sink.packets.empty());
 }
-
-namespace {
-
-/// @brief Writes the PES packet of a teletext stream with an exact size, the units after the first one being stuffing.
-/// @param build Writes the units.
-/// @param size The size of the PES packet, prefix included; at least 58.
-/// @param stated_length Whether the packet states its length.
-/// @return The packet.
-std::vector<std::uint8_t> pes_of_size(const testing::TeletextStreamBuilder& build, std::size_t size, bool stated_length)
-{
-    constexpr std::size_t fixed = 6 + 3 + 1;
-    std::vector<std::vector<std::uint8_t>> units{build.unit(1, 1, build.block(1))};
-    std::size_t left = size - fixed - units.front().size();
-    while (left > 0) {
-        std::size_t chunk = std::min<std::size_t>(left, 257);
-        if (left - chunk == 1) { --chunk; }
-        std::vector<std::uint8_t> stuffing(chunk, 0x00);
-        stuffing[0] = 0xFF;
-        stuffing[1] = static_cast<std::uint8_t>(chunk - 2);
-        units.push_back(std::move(stuffing));
-        left -= chunk;
-    }
-    return build.pes(units, stated_length);
-}
-
-} // namespace
 
 TEST_CASE("A PES packet of the largest size its length can state is read whole", "[teletext][reader]")
 {

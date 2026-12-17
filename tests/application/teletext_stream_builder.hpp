@@ -16,8 +16,11 @@ namespace qvn::testing {
 /// @brief Collects the packets a reader hands over.
 class CollectingSink final : public application::teletext::TeletextPacketSink {
 public:
+    /// @brief Keeps a packet.
+    /// @param found The packet.
     void packet(const application::teletext::TeletextPacket& found) override { packets.push_back(found); }
 
+    /// @brief The packets handed over, in order.
     std::vector<application::teletext::TeletextPacket> packets;
 };
 
@@ -116,7 +119,9 @@ public:
     }
 
 private:
+    /// @brief Codes the nibbles of a packet address.
     application::teletext::Hamming84 nibbles_;
+    /// @brief Reverses the bits of a byte, as the units carry them.
     application::teletext::BitReversal bits_;
 };
 

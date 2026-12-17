@@ -14,6 +14,11 @@
 namespace qvn::adapters {
 namespace {
 
+/// @brief Brings a measure to the scale of the report.
+/// @param measure The measure, or nothing.
+/// @param maximum The highest value of the report field.
+/// @param expected The scale a counter must carry to be taken as already in the field's scale.
+/// @return The value in the field; zero for nothing, a unit or scale that does not fit, or a value out of range.
 unsigned scaled(const std::optional<application::SignalMeasure>& measure, unsigned maximum, application::SignalScale expected)
 {
     if (!measure) { return 0; }

@@ -1,23 +1,124 @@
-#include "application/silent_diagnostics.hpp"
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <span>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
-#include "adapters/tsduck/tsduck_platform.hpp"
-#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
+#include "adapters/tsduck/tsduck_platform.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "native_platform.hpp"
 #include "session/backend_catalogue.hpp"
 #include "tsSignalState.h"
 #include "tsjsonObject.h"
 
-#include <chrono>
-#include <memory>
-#include <utility>
-#include <thread>
-#include <stdexcept>
-#include <sstream>
+// TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
 
 using namespace qvn;
 using namespace std::chrono_literals;
+
+namespace {
+
+/// @brief A platform that answers a topology for one path only and counts its questions.
+class TopologyPlatform final : public adapters::TsduckPlatform {
+public:
+    /// @inheritdoc
+    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    /// @inheritdoc
+    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    /// @inheritdoc
+    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
+    /// @inheritdoc
+    bool supports_quality() const noexcept override { return false; }
+    /// @inheritdoc
+    std::string device_to_open(const std::string& requested) const override { return requested; }
+    /// @inheritdoc
+    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
+    /// @inheritdoc
+    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
+    {
+        ++asked;
+        if (path != "known") { return std::nullopt; }
+        return adapters::DeviceTopology{2, true};
+    }
+    /// @brief How many topologies were asked.
+    mutable int asked = 0;
+};
+
+/// @brief A platform whose topology names the receiver a path stands on: the text before the colon.
+class FamilyPlatform final : public adapters::TsduckPlatform {
+public:
+    /// @inheritdoc
+    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    /// @inheritdoc
+    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    /// @inheritdoc
+    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
+    /// @inheritdoc
+    bool supports_quality() const noexcept override { return false; }
+    /// @inheritdoc
+    std::string device_to_open(const std::string& requested) const override { return requested; }
+    /// @inheritdoc
+    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
+    /// @inheritdoc
+    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
+    {
+        if (path.starts_with("none")) { return std::nullopt; }
+        adapters::DeviceTopology stated;
+        stated.family = std::string(path.substr(0, path.find(':')));
+        return stated;
+    }
+};
+
+/// @brief Checks that a signal state keeps its quality apart from its strength in every representation, and clears it.
+/// @tparam State The signal state of TSDuck.
+template<typename State>
+void verify_signal_quality()
+{
+    State state;
+    state.signal_locked = true;
+    state.signal_strength = typename State::Value(-3000, State::Unit::MDB);
+    if constexpr (requires { state.signal_quality; }) {
+        for (const int quality : {0, 67, 100}) {
+            state.signal_quality = typename State::Value(quality, State::Unit::PERCENT);
+            const auto expected = std::to_string(quality) + "%";
+            const auto text = state.toString().toUTF8();
+            CHECK(text.find("strength: -3 dB") != std::string::npos);
+            CHECK(text.find("quality: " + expected) != std::string::npos);
+            std::ostringstream display;
+            state.display(display);
+            CHECK(display.str().find("Signal quality: " + expected) != std::string::npos);
+            ts::json::Object written;
+            state.toJSON(written);
+            const auto& json = written;
+            CHECK(json.value(u"strength").toString().toUTF8() == "-3 dB");
+            CHECK(json.value(u"quality").toString().toUTF8() == expected);
+        }
+        state.clear();
+        CHECK_FALSE(state.signal_quality);
+        CHECK_FALSE(state.signal_strength);
+        CHECK_FALSE(state.signal_locked);
+    }
+    state.clear();
+    ts::json::Object cleared;
+    state.toJSON(cleared);
+    CHECK(cleared.value(u"quality").isNull());
+    CHECK(state.toString().toUTF8().find("quality") == std::string::npos);
+}
+
+} // namespace
 
 TEST_CASE("A tuner and inventory retain the platform after their backend and catalogue are destroyed", "[tsduck][composition]")
 {
@@ -110,28 +211,6 @@ TEST_CASE("Identical driver names select their own platform paths and ambiguous 
     CHECK_FALSE(inventory.list());
 }
 
-namespace {
-
-/// @brief A platform that answers a topology for one path only and counts its questions.
-class TopologyPlatform final : public adapters::TsduckPlatform {
-public:
-    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
-    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
-    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
-    bool supports_quality() const noexcept override { return false; }
-    std::string device_to_open(const std::string& requested) const override { return requested; }
-    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
-    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
-    {
-        ++asked;
-        if (path != "known") { return std::nullopt; }
-        return adapters::DeviceTopology{2, true};
-    }
-    mutable int asked = 0;
-};
-
-} // namespace
-
 TEST_CASE("Inventory reads a topology only when asked and keeps the devices that have none", "[tsduck][inventory][topology]")
 {
     const auto platform = std::make_shared<TopologyPlatform>();
@@ -155,28 +234,6 @@ TEST_CASE("Inventory reads a topology only when asked and keeps the devices that
     CHECK_FALSE((*with)[1].topology.has_value());
     CHECK(platform->asked == 2);
 }
-
-namespace {
-
-/// @brief A platform whose topology names the receiver a path stands on: the text before the colon.
-class FamilyPlatform final : public adapters::TsduckPlatform {
-public:
-    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
-    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
-    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
-    bool supports_quality() const noexcept override { return false; }
-    std::string device_to_open(const std::string& requested) const override { return requested; }
-    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
-    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
-    {
-        if (path.starts_with("none")) { return std::nullopt; }
-        adapters::DeviceTopology stated;
-        stated.family = std::string(path.substr(0, path.find(':')));
-        return stated;
-    }
-};
-
-} // namespace
 
 TEST_CASE("Filters of one receiver share a group number, in the order the receivers first appear", "[tsduck][inventory][topology]")
 {
@@ -257,41 +314,6 @@ TEST_CASE("A reader that fails or throws leaves no topology to read", "[tsduck][
     CHECK_FALSE(failed.candidates_with_topology());
     CHECK_FALSE(thrown.candidates_with_topology());
     CHECK(platform->asked == 0);
-}
-namespace {
-template<typename State>
-void verify_signal_quality()
-{
-    State state;
-    state.signal_locked = true;
-    state.signal_strength = typename State::Value(-3000, State::Unit::MDB);
-    if constexpr (requires { state.signal_quality; }) {
-        for (const int quality : {0, 67, 100}) {
-            state.signal_quality = typename State::Value(quality, State::Unit::PERCENT);
-            const auto expected = std::to_string(quality) + "%";
-            const auto text = state.toString().toUTF8();
-            CHECK(text.find("strength: -3 dB") != std::string::npos);
-            CHECK(text.find("quality: " + expected) != std::string::npos);
-            std::ostringstream display;
-            state.display(display);
-            CHECK(display.str().find("Signal quality: " + expected) != std::string::npos);
-            ts::json::Object written;
-            state.toJSON(written);
-            const auto& json = written;
-            CHECK(json.value(u"strength").toString().toUTF8() == "-3 dB");
-            CHECK(json.value(u"quality").toString().toUTF8() == expected);
-        }
-        state.clear();
-        CHECK_FALSE(state.signal_quality);
-        CHECK_FALSE(state.signal_strength);
-        CHECK_FALSE(state.signal_locked);
-    }
-    state.clear();
-    ts::json::Object cleared;
-    state.toJSON(cleared);
-    CHECK(cleared.value(u"quality").isNull());
-    CHECK(state.toString().toUTF8().find("quality") == std::string::npos);
-}
 }
 
 TEST_CASE("TSDuck signal state retains quality independently across its representations and clear", "[tsduck][signal][producer]")

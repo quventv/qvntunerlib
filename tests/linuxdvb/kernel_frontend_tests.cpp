@@ -1,13 +1,15 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <sys/ioctl.h>
 
@@ -22,12 +24,14 @@ namespace {
 /// @brief Stands for the kernel: answers each control request from a script and records what was asked.
 class ScriptedKernel final : public KernelCalls {
 public:
+    /// @inheritdoc
     int open_frontend(std::size_t adapter, std::size_t frontend) noexcept override
     {
         opened.emplace_back(adapter, frontend);
         return open_result;
     }
 
+    /// @inheritdoc
     int control(int descriptor, unsigned long request, void* argument) noexcept override
     {
         used.push_back(descriptor);
@@ -35,16 +39,26 @@ public:
         return answer ? answer(request, argument) : 0;
     }
 
+    /// @inheritdoc
     void close(int descriptor) noexcept override { closed.push_back(descriptor); }
 
+    /// @brief What opening a frontend gives: a descriptor, or a negative error number.
     int open_result = 7;
+    /// @brief The answer to a control request; empty for success.
     std::function<int(unsigned long, void*)> answer;
+    /// @brief The adapters and frontends opened, in order.
     std::vector<std::pair<std::size_t, std::size_t>> opened;
+    /// @brief The descriptors control requests were made on.
     std::vector<int> used;
+    /// @brief The control requests made.
     std::vector<unsigned long> requests;
+    /// @brief The descriptors closed.
     std::vector<int> closed;
 };
 
+/// @brief Opens the frontend 3 of the adapter 2 over a scripted kernel.
+/// @param kernel The kernel.
+/// @return The session.
 std::unique_ptr<FrontendSession> open(ScriptedKernel& kernel)
 {
     auto session = KernelFrontendOpener(kernel).open(3, 2);

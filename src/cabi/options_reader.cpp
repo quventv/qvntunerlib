@@ -11,6 +11,9 @@ namespace qvn::cabi {
 
 namespace {
 
+/// @brief Copies a text of the caller, when it gave one.
+/// @param target The option, which keeps its default for a null text.
+/// @param text The text, or null.
 void take(std::string& target, const char* text)
 {
     if (text != nullptr) { target = text; }

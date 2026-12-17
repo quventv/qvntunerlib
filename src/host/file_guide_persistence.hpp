@@ -39,11 +39,17 @@ public:
     [[nodiscard]] std::expected<void, application::GuideSaveFailure> save(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) noexcept override;
 
 private:
+    /// @brief The file of the snapshot.
     std::filesystem::path path_;
+    /// @brief Receives the lines of the store.
     SnapshotLog log_;
+    /// @brief Writes the snapshot, or empty for the atomic file.
     SnapshotWriter writer_;
+    /// @brief What a snapshot may hold.
     GuideSnapshotLimits limits_;
+    /// @brief Turns events into a snapshot and back.
     GuideSnapshotCodec codec_;
+    /// @brief Serializes reading and writing.
     std::mutex mutex_;
 };
 

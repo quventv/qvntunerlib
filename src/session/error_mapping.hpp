@@ -5,12 +5,12 @@
 #include "application/device_views.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/logo_archive.hpp"
-#include "application/teletext/teletext_sessions.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/scan_control.hpp"
+#include "application/teletext/teletext_sessions.hpp"
 #include "application/tuner.hpp"
-#include "session/backend_catalogue.hpp"
 #include "qvntuner/error.hpp"
+#include "session/backend_catalogue.hpp"
 
 namespace qvn::session {
 
@@ -58,6 +58,7 @@ public:
     /// @param error The refusal.
     /// @return The public error with the same code; `Error::tuner_failed` for a failure of the storage.
     [[nodiscard]] qvntuner::Error of(application::LogoError error) const noexcept;
+
     /// @brief Maps the refusal to find a device by its position.
     /// @param refusal The refusal.
     /// @return `Error::unknown_device` for a position the list does not have, `Error::tuner_gone` for a device that is removed, or

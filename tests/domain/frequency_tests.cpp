@@ -2,11 +2,10 @@
 #include <limits>
 
 #include <catch2/catch_test_macros.hpp>
-
-#include "refusal.hpp"
 #include <catch2/generators/catch_generators.hpp>
 
 #include "domain/frequency.hpp"
+#include "refusal.hpp"
 
 using qvn::domain::Frequency;
 using qvn::domain::ValueError;

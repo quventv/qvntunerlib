@@ -7,14 +7,15 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "application/silent_diagnostics.hpp"
-#include "session/activity_watcher.hpp"
 #include "../support/eventually.hpp"
 #include "../support/precondition_trap.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "session/activity_watcher.hpp"
 
 using namespace qvntuner;
 using namespace std::chrono_literals;
@@ -24,8 +25,12 @@ using qvn::session::ActivityWatcher;
 
 namespace {
 
-// What the watcher reads and publishes, under a case's control.
+/// @brief What the watcher reads and publishes, under the control of a case.
 struct Scene {
+    /// @brief Reads the session, as the watcher asks.
+    /// @param depth How much to read.
+    /// @return The snapshot.
+    /// @exception std::runtime_error The next reading was set to fail.
     ActivitySnapshot read(qvn::session::ActivityDepth depth)
     {
         if (during_read) { during_read(); }
@@ -42,6 +47,9 @@ struct Scene {
         return snapshot;
     }
 
+    /// @brief Takes an event the watcher publishes.
+    /// @param body The body.
+    /// @exception std::runtime_error This is the call set to fail.
     void publish(const EventBody& body)
     {
         const std::scoped_lock lock(mutex);
@@ -49,36 +57,79 @@ struct Scene {
         published.push_back(body);
     }
 
-    // Counts each question the watcher asks.
-    // The count rises after the read, not before.
+    /// @brief Answers how many subscribers there are, and counts the question.
+    /// @return The number of subscribers.
     std::size_t subscribed() const { const auto seen = subscribers.load(); ++asked; return seen; }
+    /// @brief Counts the questions the watcher asked; the count rises after the answer, not before.
+    /// @return The count.
     std::size_t questions() const { return asked.load(); }
 
+    /// @brief Counts the readings.
+    /// @return The count.
     std::size_t read_count() const { const std::scoped_lock lock(mutex); return reads; }
+    /// @brief Counts the events published.
+    /// @return The count.
     std::size_t published_count() const { const std::scoped_lock lock(mutex); return published.size(); }
+    /// @brief Changes what the next readings give.
+    /// @param change The change.
     void set(const std::function<void(ActivitySnapshot&)>& change) { const std::scoped_lock lock(mutex); change(current); }
 
-    // Runs first in a reading; set before the watcher starts.
+    /// @brief Runs first in a reading; set before the watcher starts.
     std::function<void()> during_read;
+    /// @brief Guards the fields a reading and a publication touch.
     mutable std::mutex mutex;
+    /// @brief What a reading gives.
     ActivitySnapshot current;
+    /// @brief The events published.
     std::vector<EventBody> published;
+    /// @brief Whether each reading asked for the devices.
     std::vector<bool> asked_devices;
+    /// @brief How many readings were made.
     std::size_t reads = 0;
-    // The publisher call, from one, that throws; zero for none.
+    /// @brief How many events were offered for publication.
     std::size_t publish_calls = 0;
+    /// @brief The publisher call, from one, that throws; zero for none.
     std::size_t throw_at_publish = 0;
+    /// @brief Whether the next reading fails.
     bool throw_next = false;
+    /// @brief How many subscribers there are.
     std::atomic<std::size_t> subscribers{0};
+    /// @brief How many questions were asked.
     mutable std::atomic<std::size_t> asked{0};
 };
 
+/// @brief Starts a watcher over a scene.
+/// @param scene The scene.
+/// @param timing The paces of the watcher.
+/// @return The watcher.
 std::unique_ptr<ActivityWatcher> watch(Scene& scene, ActivityTiming timing = ActivityTiming{2ms, 3})
 {
     return std::make_unique<ActivityWatcher>([&scene](qvn::session::ActivityDepth depth) { return scene.read(depth); },
         [&scene](const EventBody& body) { scene.publish(body); }, [&scene] { return scene.subscribed(); },
         std::make_shared<qvn::application::SilentDiagnostics>(), timing);
 }
+
+/// @brief Holds a reading until the case lets it go.
+struct Gate {
+    /// @brief Opens when the gate is released.
+    std::latch opened{1};
+    /// @brief Whether the gate was released.
+    std::atomic<bool> released{false};
+
+    /// @brief Releases the gate, once.
+    void release()
+    {
+        if (!released.exchange(true)) { opened.count_down(); }
+    }
+};
+
+/// @brief Frees the gate before the watcher is joined.
+struct Releaser {
+    /// @brief The gate.
+    Gate& gate;
+    /// @brief Releases the gate.
+    ~Releaser() { gate.release(); }
+};
 
 } // namespace
 
@@ -255,27 +306,6 @@ TEST_CASE("A watcher whose period never ends reads once for each wake while some
     REQUIRE(qvn::testing::eventually([&] { return watcher->readings() >= 3 && watcher->readings() == scene.read_count(); }));
     CHECK(scene.published_count() == 0);
 }
-
-namespace {
-
-// Holds a reading until the case lets it go.
-struct Gate {
-    std::latch opened{1};
-    std::atomic<bool> released{false};
-
-    void release()
-    {
-        if (!released.exchange(true)) { opened.count_down(); }
-    }
-};
-
-// Frees the gate before the watcher is joined.
-struct Releaser {
-    Gate& gate;
-    ~Releaser() { gate.release(); }
-};
-
-} // namespace
 
 TEST_CASE("A wake that arrives while the session is being read is not lost, though the period never ends", "[activity][watcher][wake][race]")
 {

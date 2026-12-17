@@ -70,6 +70,7 @@ public:
     [[nodiscard]] GuideSnapshotText counted(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const;
 
 private:
+    /// @brief What a snapshot may hold.
     const GuideSnapshotLimits& limits_;
 };
 

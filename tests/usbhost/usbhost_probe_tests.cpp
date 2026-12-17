@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -20,9 +21,10 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief What the bridge says when a control connection opens.
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\"}\n";
 
-// The platform this test runs on.
+/// @brief The platform this test runs on.
 #if defined(_WIN32)
 constexpr auto expected_platform = application::PassportPlatform::windows;
 #elif defined(__APPLE__)
@@ -31,6 +33,7 @@ constexpr auto expected_platform = application::PassportPlatform::macos;
 constexpr auto expected_platform = application::PassportPlatform::linux_dvb;
 #endif
 
+/// @brief An answer to `info` that states every capability.
 constexpr std::string_view full_info =
     "{\"id\":1,\"ok\":true,\"name\":\"Silicon Labs Si2168\",\"delivery_systems\":[\"DVBT\",\"DVBT2\",\"DVBC\",\"ISDBT\"],\"state\":\"idle\","
     "\"capabilities\":{\"usb\":{\"vendor\":\"0fe9\",\"product\":\"00a1\"},\"driver\":\"si2168\","
@@ -52,6 +55,10 @@ void answer_info(testing::FakeBridge& peer, std::string reply)
     });
 }
 
+/// @brief Probes a device through a scripted bridge.
+/// @param peer The bridge.
+/// @param diagnostics Where the probe reports.
+/// @return The passport of the device.
 std::expected<application::DevicePassport, application::TunerError> probe_of(const testing::FakeBridge& peer, application::Diagnostics& diagnostics)
 {
     const adapters::UsbHostProbe probe(peer.path(), 500ms, diagnostics);

@@ -1,12 +1,13 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/discard.hpp"
 #include "../support/manual_steady_clock.hpp"
@@ -17,6 +18,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes the passport of a device.
+/// @param ordinal The position of the device.
+/// @return The passport.
 application::DevicePassport passport_of(std::size_t ordinal)
 {
     return application::DevicePassport{.platform = application::PassportPlatform::windows,
@@ -29,14 +33,17 @@ application::DevicePassport passport_of(std::size_t ordinal)
 /// @brief Counts the reads and says what the platform says about passports.
 class CountingProbe final : public application::DeviceCapabilityProbe {
 public:
+    /// @inheritdoc
     [[nodiscard]] application::PassportSupport support() const noexcept override { return application::PassportSupport::unsupported; }
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t ordinal) const override
     {
         ++reads;
         return passport_of(ordinal);
     }
 
+    /// @brief How many passports were read.
     mutable std::size_t reads = 0;
 };
 

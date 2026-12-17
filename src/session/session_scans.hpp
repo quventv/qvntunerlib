@@ -76,14 +76,23 @@ struct SessionScans {
     /// @brief Asks the scan and the refresh to end and releases the pause a scan may be waiting in, without waiting for them.
     void stop() noexcept;
 
+    /// @brief Puts the channels of the snapshot into the line-up.
     LineupRestore restore;
+    /// @brief The guide document of the line-up.
     application::LineupGuide guide;
+    /// @brief Numbers the channels of a scan.
     application::ChannelNumbering numbering;
+    /// @brief The wait before a scan asks a busy tuner again.
     ScanPause pause;
+    /// @brief Scans a plan and builds the line-up.
     application::ScanUseCase rescan;
+    /// @brief Runs the scan on a thread of its own.
     application::ScanJob scans;
+    /// @brief The carriers of the line-up, which the refresh reads.
     application::LineupCarriers carriers;
+    /// @brief The tuners the refresh asks of the sharing.
     application::SharingGuideTuners guide_tuners;
+    /// @brief Runs the refresh of the guide on a thread of its own.
     application::GuideRefreshJob guide_refresh;
 };
 

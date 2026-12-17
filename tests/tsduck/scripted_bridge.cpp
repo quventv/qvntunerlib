@@ -1,12 +1,16 @@
-// A bridge whose tuner acts out its scripted name.
-#include "adapters/tsduck/tsduck_c.h"
+/// @file
+/// @brief A bridge whose tuner acts out its scripted name.
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <new>
 #include <string_view>
+
+#include "adapters/tsduck/tsduck_c.h"
 
 namespace {
 
@@ -15,15 +19,23 @@ enum class Descriptions { complete, failing, malformed, null_description, unmatc
 
 /// @brief What one scripted tuner answers to each call.
 struct Script {
+    /// @brief The device name that selects the script.
     std::string_view name;
+    /// @brief What a tune answers.
     int32_t tune;
+    /// @brief What the read of the services answers.
     int32_t services;
+    /// @brief What the read of the carriers answers.
     int32_t carriers;
+    /// @brief How many times the actual carrier is announced.
     unsigned actual_carriers;
+    /// @brief Whether the second service is handed over as null.
     bool null_service;
+    /// @brief What the descriptions of the services look like.
     Descriptions descriptions;
 };
 
+/// @brief The scripts, found by the name of the device.
 constexpr std::array scripts{
     Script{"locked", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::complete},
     Script{"silent", QVN_TD_NO_SIGNAL, QVN_TD_NO_SIGNAL, QVN_TD_OK, 0, false, Descriptions::complete},
@@ -43,25 +55,38 @@ constexpr std::array scripts{
     Script{"unmapped-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::unmapped},
 };
 
+/// @brief What the bridge says of its last failure.
 constexpr std::string_view diagnostic = "scripted bridge";
+/// @brief The distance of the carrier the network announces.
 constexpr uint64_t neighbour_hertz = 8'000'000;
 
+/// @brief Wraps a text for the interface.
+/// @param text The text, which must outlive the wrapper.
+/// @return The text as the interface carries it.
 [[nodiscard]] qvn_td_text text_of(std::string_view text) noexcept { return {text.data(), text.size()}; }
 
 } // namespace
 
+/// @brief The tuner the bridge makes.
 struct qvn_td_tuner {
+    /// @brief What the tuner answers.
     const Script* script;
+    /// @brief The carrier of the last tune.
     qvn_td_carrier tuned;
 };
 
 extern "C" {
 
+/// @brief Reports the major version of the interface.
 uint32_t QVN_TD_CALL qvn_td_version(void) { return QVN_TD_ABI_VERSION; }
+/// @brief Reports the minor version of the interface.
 uint32_t QVN_TD_CALL qvn_td_minor_version(void) { return QVN_TD_ABI_MINOR; }
+/// @brief Names the source the bridge stands for.
 qvn_native_text QVN_TD_CALL qvn_td_source_commit(void) { return text_of("dev"); }
+/// @brief Takes the notice callback and never calls it.
 int32_t QVN_TD_CALL qvn_td_set_notice_cb(void*, qvn_td_notice_cb) { return QVN_TD_OK; }
 
+/// @brief Makes the tuner whose script the name selects.
 qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uint32_t, int32_t)
 {
     const std::string_view name(source.data, static_cast<std::size_t>(source.size));
@@ -69,8 +94,10 @@ qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uint32_t, int3
     return found == scripts.end() ? nullptr : new (std::nothrow) qvn_td_tuner{&*found, {}};
 }
 
+/// @brief Destroys a tuner.
 void QVN_TD_CALL qvn_td_tuner_destroy(qvn_td_tuner* tuner) { delete tuner; }
 
+/// @brief Answers a tune as its script says, reporting one reading.
 int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner* tuner, const qvn_td_carrier* carrier, void* context, qvn_td_signal_cb observed)
 {
     if (!tuner || !carrier) { return QVN_TD_INVALID_REQUEST; }
@@ -83,11 +110,13 @@ int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner* tuner, const qvn_td_carri
     return tuner->script->tune;
 }
 
+/// @brief Answers a tune as its script says.
 int32_t QVN_TD_CALL qvn_td_tune(qvn_td_tuner* tuner, const qvn_td_carrier* carrier)
 {
     return qvn_td_tune_observed(tuner, carrier, nullptr, nullptr);
 }
 
+/// @brief Hands over two services, the second one as null when the script says so.
 int32_t QVN_TD_CALL qvn_td_services(qvn_td_tuner* tuner, void* context, qvn_td_services_cb found)
 {
     if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
@@ -99,6 +128,7 @@ int32_t QVN_TD_CALL qvn_td_services(qvn_td_tuner* tuner, void* context, qvn_td_s
     return QVN_TD_OK;
 }
 
+/// @brief Hands over the descriptions the script names.
 int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* tuner, void* context, qvn_td_service_details_cb found)
 {
     if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
@@ -150,6 +180,7 @@ int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* tuner, void* context,
     return QVN_TD_OK;
 }
 
+/// @brief Announces the actual carrier as many times as the script says.
 int32_t QVN_TD_CALL qvn_td_actual_carrier(qvn_td_tuner* tuner, void* context, qvn_td_carrier_cb found)
 {
     if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
@@ -158,6 +189,7 @@ int32_t QVN_TD_CALL qvn_td_actual_carrier(qvn_td_tuner* tuner, void* context, qv
     return QVN_TD_OK;
 }
 
+/// @brief Announces one carrier beside the tuned one.
 int32_t QVN_TD_CALL qvn_td_discoveries(qvn_td_tuner* tuner, void* context, qvn_td_carrier_cb found)
 {
     if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
@@ -168,8 +200,10 @@ int32_t QVN_TD_CALL qvn_td_discoveries(qvn_td_tuner* tuner, void* context, qvn_t
     return QVN_TD_OK;
 }
 
+/// @brief Gives the diagnostic.
 qvn_td_text QVN_TD_CALL qvn_td_last_failure(qvn_td_tuner*) { return text_of(diagnostic); }
 
+/// @brief Copies the diagnostic.
 uint64_t QVN_TD_CALL qvn_td_last_error(const qvn_td_tuner*, const qvn_td_stream*, const qvn_td_filter*, const qvn_td_event_reader*,
     char* destination, uint64_t capacity)
 {
@@ -179,6 +213,7 @@ uint64_t QVN_TD_CALL qvn_td_last_error(const qvn_td_tuner*, const qvn_td_stream*
     return count;
 }
 
+/// @brief Lists two devices, one without identifiers.
 int32_t QVN_TD_CALL qvn_td_inventory(int32_t, void* context, qvn_td_device_cb found)
 {
     if (!found) { return QVN_TD_INVALID_REQUEST; }
@@ -188,27 +223,43 @@ int32_t QVN_TD_CALL qvn_td_inventory(int32_t, void* context, qvn_td_device_cb fo
     return QVN_TD_OK;
 }
 
-// Reception and decoding belong to the real-bridge cases.
+/// @brief Refuses a stream, which belongs to the real-bridge cases.
 qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text, uint32_t, int32_t, void*, qvn_td_packets_cb, qvn_td_event_cb, qvn_td_signal_cb,
     qvn_td_end_cb)
 {
     return nullptr;
 }
+/// @brief Ignores a stream, which belongs to the real-bridge cases.
 void QVN_TD_CALL qvn_td_stream_destroy(qvn_td_stream*) {}
+/// @brief Refuses a start, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_stream_start(qvn_td_stream*, const qvn_td_carrier*) { return QVN_TD_FAILED; }
+/// @brief Ignores a stop, which belongs to the real-bridge cases.
 void QVN_TD_CALL qvn_td_stream_stop(qvn_td_stream*) {}
+/// @brief Refuses a filter, which belongs to the real-bridge cases.
 qvn_td_filter* QVN_TD_CALL qvn_td_filter_create(uint16_t) { return nullptr; }
+/// @brief Ignores a filter, which belongs to the real-bridge cases.
 void QVN_TD_CALL qvn_td_filter_destroy(qvn_td_filter*) {}
+/// @brief Refuses a read, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_filter_read(qvn_td_filter*, const uint8_t*, uint64_t, void*, qvn_td_packets_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses an event reader, which belongs to the real-bridge cases.
 qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void*, qvn_td_event_cb) { return nullptr; }
+/// @brief Refuses a read, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_event_reader_read(qvn_td_event_reader*, const uint8_t*, uint64_t) { return QVN_TD_FAILED; }
+/// @brief Ignores an event reader, which belongs to the real-bridge cases.
 void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*) {}
+/// @brief Refuses a read of services, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_services_read(const uint8_t*, uint64_t, void*, qvn_td_services_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses a read of descriptions, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t*, uint64_t, void*, qvn_td_service_details_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses a callback, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses a callback, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream*, void*, qvn_td_event_details_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses a callback, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader*, void*, qvn_td_time_cb) { return QVN_TD_FAILED; }
+/// @brief Refuses a callback, which belongs to the real-bridge cases.
 int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream*, void*, qvn_td_time_cb) { return QVN_TD_FAILED; }
+/// @brief Reports that no device is there.
 int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t, qvn_td_device_topology*, void*, qvn_td_text_cb) { return QVN_TD_GONE; }
 
 } // extern "C"

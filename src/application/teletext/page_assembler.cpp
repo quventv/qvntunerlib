@@ -8,12 +8,19 @@ namespace qvn::application::teletext {
 
 namespace {
 
+/// @brief The site of the lines of the assembler.
 constexpr std::string_view site = "teletext.assembler";
+/// @brief The page number that marks a header as a filler.
 constexpr std::uint8_t filler_page = 0xFF;
+/// @brief The bytes of a header that hold its page address and control bits.
 constexpr std::size_t header_bytes = 8;
+/// @brief The page function of a basic page of text.
 constexpr unsigned basic_page_function = 0;
+/// @brief The coding of a page whose rows carry odd parity characters.
 constexpr unsigned odd_parity_coding = 0;
+/// @brief The designation code of the packet X/28/0 or M/29/0.
 constexpr std::uint8_t primary_designation_code = 0;
+/// @brief The designation code of the packet X/28/4 or M/29/4.
 constexpr std::uint8_t fallback_designation_code = 4;
 
 /// @brief Reads the character set designation from the first triplet of a designation packet: bits 8 to 14.
@@ -181,6 +188,7 @@ std::optional<TeletextPageAssembler::Designation> TeletextPageAssembler::read_de
     }
     return Designation{*code, *triplet};
 }
+
 std::optional<std::uint32_t> TeletextPageAssembler::first_triplet(const TeletextPacket& packet) const
 {
     const std::uint32_t word = packet.data[1] | (std::uint32_t{packet.data[2]} << 8) | (std::uint32_t{packet.data[3]} << 16);

@@ -20,9 +20,13 @@ namespace domain = qvn::domain;
 
 namespace {
 
+/// @brief A sequence of bytes.
 using Bytes = std::vector<std::uint8_t>;
 
 /// @brief Closes a programme map of program 7 and clock 0x123 around its program descriptors and entries.
+/// @param descriptors The program descriptors.
+/// @param entries The entries.
+/// @return The section, after its pointer field.
 Bytes map_section(const Bytes& descriptors, const Bytes& entries)
 {
     Bytes section{0x02, 0, 0, 0x00, 0x07, 0xC1, 0, 0, 0xE1, 0x23, 0xF0, static_cast<std::uint8_t>(descriptors.size())};
@@ -33,6 +37,10 @@ Bytes map_section(const Bytes& descriptors, const Bytes& entries)
 }
 
 /// @brief One entry of a map: its type, identifier and descriptors.
+/// @param type The stream type.
+/// @param pid The packet identifier.
+/// @param descriptors The descriptors.
+/// @return The entry.
 Bytes entry(std::uint8_t type, std::uint16_t pid, const Bytes& descriptors)
 {
     Bytes made{type, static_cast<std::uint8_t>(0xE0 | (pid >> 8)), static_cast<std::uint8_t>(pid), 0xF0, static_cast<std::uint8_t>(descriptors.size())};
@@ -40,6 +48,9 @@ Bytes entry(std::uint8_t type, std::uint16_t pid, const Bytes& descriptors)
     return made;
 }
 
+/// @brief Joins parts into one.
+/// @param parts The parts.
+/// @return The bytes.
 Bytes joined(const std::vector<Bytes>& parts)
 {
     Bytes made;
@@ -48,15 +59,22 @@ Bytes joined(const std::vector<Bytes>& parts)
 }
 
 /// @brief A map of one video, one audio, one teletext and one subtitle stream, in capital letters.
+/// @return The entries.
 Bytes four_streams()
 {
     return joined({entry(0x02, 0x100, {}), entry(0x04, 0x101, {0x0A, 4, 'I', 'T', 'A', 0}), entry(0x06, 0x102, {0x56, 5, 'D', 'E', 'U', 0x08, 0x00}),
         entry(0x06, 0x103, {0x59, 8, 'f', 'r', 'a', 0x10, 0, 1, 0, 1})});
 }
 
+/// @brief Reads the language of a component.
+/// @param each The component.
+/// @return The language code, or empty.
 std::string_view language_of(const ComponentEntry& each) { return std::string_view(each.language.data(), each.language_size); }
 
 /// @brief Reads a written stream back through the section reader, as a receiver does.
+/// @param stream The packets.
+/// @param diagnostics Takes the lines of the readers.
+/// @return The identifiers of the components found.
 std::vector<std::uint16_t> identifiers_read_back(const Bytes& stream, const std::shared_ptr<RecordingDiagnostics>& diagnostics)
 {
     PsiSectionReader sections(0x02, "programme map", diagnostics);
@@ -75,6 +93,10 @@ std::vector<std::uint16_t> identifiers_read_back(const Bytes& stream, const std:
 }
 
 /// @brief A packet of identifier 0x0123 whose adaptation field has a length and flags, with six bytes of clock.
+/// @param control The adaptation field control and the counter.
+/// @param length The length of the adaptation field.
+/// @param flags The flags of the adaptation field.
+/// @return The packet.
 std::array<std::uint8_t, domain::transport_packet_size> clock_packet(std::uint8_t control, std::uint8_t length, std::uint8_t flags)
 {
     std::array<std::uint8_t, domain::transport_packet_size> packet{};

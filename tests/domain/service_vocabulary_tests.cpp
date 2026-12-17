@@ -3,8 +3,8 @@
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 
+#include "../support/present.hpp"
 #include "domain/service_vocabulary.hpp"
 
 using namespace qvn::domain;
@@ -12,6 +12,9 @@ using namespace qvn::domain;
 namespace {
 
 /// @brief Names every enumerator of an enumeration, reads each name back and checks that no two share one.
+/// @tparam Value The enumeration.
+/// @tparam Name The callable that names a value.
+/// @tparam Read The callable that reads a name.
 /// @param last The last enumerator.
 /// @param name Names a value.
 /// @param read Reads a name.

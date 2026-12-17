@@ -24,18 +24,23 @@ Overloaded(Handlers...) -> Overloaded<Handlers...>;
 
 /// @brief A stream type that carries a picture, with the codec it names.
 struct PictureType {
+    /// @brief The stream type.
     std::uint8_t type;
+    /// @brief The codec.
     Video codec;
 };
 
 /// @brief A stream type that carries a sound, with the codec it names.
 struct SoundType {
+    /// @brief The stream type.
     std::uint8_t type;
+    /// @brief The codec.
     Sound codec;
 };
 
 /// @brief A private stream type, whose class and codec the descriptors of its entry give.
 struct PrivateType {
+    /// @brief The stream type.
     std::uint8_t type;
 };
 
@@ -44,24 +49,31 @@ using TypeRow = std::variant<PictureType, SoundType, PrivateType>;
 
 /// @brief A descriptor tag that marks a private stream as teletext.
 struct TeletextTag {
+    /// @brief The descriptor tag.
     std::uint8_t tag;
 };
 
 /// @brief A descriptor tag that marks a private stream as subtitles.
 struct SubtitleTag {
+    /// @brief The descriptor tag.
     std::uint8_t tag;
 };
 
 /// @brief A descriptor tag that marks a private stream as a sound, with the codec it names.
 struct SoundTag {
+    /// @brief The descriptor tag.
     std::uint8_t tag;
+    /// @brief The codec.
     Sound codec;
 };
 
 /// @brief An extension descriptor tag that marks a private stream as a sound when its first byte names the extension.
 struct ExtendedSoundTag {
+    /// @brief The descriptor tag.
     std::uint8_t tag;
+    /// @brief The extension the first byte of the body names.
     std::uint8_t extension;
+    /// @brief The codec.
     Sound codec;
 };
 
@@ -84,7 +96,7 @@ constexpr std::uint8_t tag_of(const TagRow& row) noexcept
     return std::visit([](const auto& each) { return each.tag; }, row);
 }
 
-// 0x1C is MPEG-4 audio and names no codec.
+/// @brief The stream types, sorted; 0x1C is MPEG-4 audio and names no codec.
 constexpr std::array<TypeRow, 21> types{{
     PictureType{0x01, Video::mpeg2},
     PictureType{0x02, Video::mpeg2},
@@ -109,7 +121,7 @@ constexpr std::array<TypeRow, 21> types{{
     SoundType{0x87, Sound::eac3},
 }};
 
-// 0x7F with extension 0x15 is the AC-4 descriptor.
+/// @brief The descriptor tags, sorted; 0x7F with extension 0x15 is the AC-4 descriptor.
 constexpr std::array<TagRow, 8> tags{{
     TeletextTag{0x46},
     TeletextTag{0x56},

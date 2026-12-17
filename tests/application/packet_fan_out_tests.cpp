@@ -1,14 +1,15 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <numeric>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "allocation_counter.hpp"
 #include "../support/eventually.hpp"
+#include "allocation_counter.hpp"
 #include "application/packet_fan_out.hpp"
 #include "domain/transport_packet.hpp"
 #include "refusal.hpp"
@@ -18,6 +19,10 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes bytes that count up.
+/// @param count The number of bytes.
+/// @param first The value of the first byte.
+/// @return The bytes.
 std::vector<std::uint8_t> bytes(std::size_t count, std::uint8_t first = 0)
 {
     std::vector<std::uint8_t> made(count);
@@ -146,6 +151,7 @@ TEST_CASE("Every stream end carries a stable code", "[application][fanout]")
     CHECK(code_of(StreamEnd::too_slow) == "stream.too_slow");
     CHECK(code_of(StreamEnd::idle) == "stream.idle");
 }
+
 TEST_CASE("An already closed source does not attach new readers", "[application][fanout]")
 {
     PacketFanOut fan_out(8);

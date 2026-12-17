@@ -16,6 +16,9 @@ public:
     /// @brief The maximum accepted bytes from a raw viewer or client callback.
     static constexpr std::uint64_t maximum = 16 * 1024 * 1024;
     /// @brief Receives a borrowed whole-packet batch; malformed or repeated callbacks are refused.
+    /// @param context The SatIpPacketBatch the call fills.
+    /// @param bytes The packets, borrowed during the call.
+    /// @param size The number of bytes.
     static void QVN_SI_CALL receive(void* context, const std::uint8_t* bytes, std::uint64_t size) noexcept
     {
         auto& self = *static_cast<SatIpPacketBatch*>(context);
@@ -28,6 +31,7 @@ public:
         catch (...) { self.failed_ = true; }
     }
     /// @brief Determines whether the call supplied a valid batch.
+    /// @return True when one batch arrived and it was whole.
     [[nodiscard]] bool valid() const noexcept { return received_ && !failed_; }
     /// @brief The bytes copied into the receiver's own allocator.
     std::vector<std::uint8_t> bytes;

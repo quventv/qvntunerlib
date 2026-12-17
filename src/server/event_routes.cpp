@@ -19,10 +19,14 @@ namespace qvn::server {
 
 namespace {
 
+/// @brief The path of the route.
 constexpr std::string_view events_path = "/api/v1/events";
 
 using qvntuner::EventKind;
 
+/// @brief Gets the name of the outcome of a scan in a frame.
+/// @param outcome The outcome.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view scan_outcome(qvntuner::ScanOutcome outcome) noexcept
 {
     switch (outcome) {
@@ -34,6 +38,9 @@ using qvntuner::EventKind;
     return "unknown";
 }
 
+/// @brief Gets the name of the origin of a line-up in a frame.
+/// @param origin The origin.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view lineup_origin(qvntuner::LineupOrigin origin) noexcept
 {
     switch (origin) {
@@ -44,6 +51,9 @@ using qvntuner::EventKind;
     return "unknown";
 }
 
+/// @brief Gets the name of a change of a device in a frame.
+/// @param change The change.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view device_change(qvntuner::DeviceChange change) noexcept
 {
     switch (change) {
@@ -54,6 +64,9 @@ using qvntuner::EventKind;
     return "unknown";
 }
 
+/// @brief Gets the name of a change of the guide in a frame.
+/// @param change The change.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view guide_change(qvntuner::GuideChange change) noexcept
 {
     switch (change) {
@@ -63,6 +76,9 @@ using qvntuner::EventKind;
     return "unknown";
 }
 
+/// @brief Gets the name of a change of a lease in a frame.
+/// @param change The change.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view lease_change(qvntuner::LeaseChange change) noexcept
 {
     switch (change) {
@@ -73,12 +89,18 @@ using qvntuner::EventKind;
     return "unknown";
 }
 
+/// @brief The name and the data of a frame.
 struct Rendered {
+    /// @brief The name of the event.
     std::string_view name;
+    /// @brief The data, in JSON.
     std::string data;
 };
 
-// Writes one alternative's name and data; each needs a branch.
+/// @brief Writes the name and the data of one alternative of an event; each has a branch of its own.
+/// @tparam Body The alternative.
+/// @param body The body of the event.
+/// @return The name and the data.
 template <class Body>
 [[nodiscard]] Rendered render(const Body& body)
 {
@@ -105,7 +127,9 @@ template <class Body>
     }
 }
 
-// Reads the requested kinds; all when the parameter is absent.
+/// @brief Reads the kinds a request asks for.
+/// @param request The request.
+/// @return The kinds, all of them when the parameter is absent, or nothing when it is repeated or names a kind this version does not know.
 [[nodiscard]] std::optional<std::vector<EventKind>> kinds_of(const httplib::Request& request)
 {
     std::vector<EventKind> kinds;
@@ -312,4 +336,5 @@ void EventRoutes::stream(httplib::Response& response, Reservation reservation, s
             diagnostics_->debug("events.stream_closed", "A stream of events was closed, {}.", completed ? "ended" : "cut off");
         });
 }
+
 } // namespace qvn::server

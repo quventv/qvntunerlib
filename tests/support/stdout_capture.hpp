@@ -59,12 +59,16 @@ public:
     }
 
 private:
+    /// @brief Writes what the standard output holds.
     static void flush()
     {
         std::cout.flush();
         std::fflush(stdout);
     }
 
+    /// @brief Gets the descriptor of a stream.
+    /// @param file The stream.
+    /// @return The descriptor.
     static int descriptor(std::FILE* file)
     {
 #if defined(_WIN32)
@@ -74,6 +78,9 @@ private:
 #endif
     }
 
+    /// @brief Duplicates a descriptor.
+    /// @param from The descriptor.
+    /// @return The copy, or a negative number.
     static int duplicate(int from)
     {
 #if defined(_WIN32)
@@ -83,6 +90,10 @@ private:
 #endif
     }
 
+    /// @brief Makes a descriptor refer to what another refers to.
+    /// @param from The descriptor to copy.
+    /// @param onto The descriptor to replace.
+    /// @return A negative number on failure.
     static int replace(int from, int onto)
     {
 #if defined(_WIN32)
@@ -92,6 +103,8 @@ private:
 #endif
     }
 
+    /// @brief Closes a descriptor.
+    /// @param fd The descriptor.
     static void close_descriptor(int fd)
     {
 #if defined(_WIN32)
@@ -101,6 +114,7 @@ private:
 #endif
     }
 
+    /// @brief Gives the standard output back, once.
     void restore()
     {
         if (saved_ < 0) { return; }
@@ -110,6 +124,7 @@ private:
         saved_ = -1;
     }
 
+    /// @brief Gives the output back and removes the file.
     void cleanup()
     {
         restore();
@@ -117,7 +132,9 @@ private:
         std::filesystem::remove(path_, error);
     }
 
+    /// @brief The file the output goes to.
     std::filesystem::path path_;
+    /// @brief The descriptor of the output that was replaced, or a negative number.
     int saved_ = -1;
 };
 

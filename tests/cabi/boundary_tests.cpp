@@ -14,15 +14,19 @@ using qvn::cabi::Boundary;
 
 namespace {
 
+/// @brief Keeps the lines the boundary writes.
 class CollectingSink final : public qvntuner::LogSink {
 public:
+    /// @inheritdoc
     void write(Level level, std::string_view message) noexcept override
     {
         const std::scoped_lock lock(mutex);
         lines.emplace_back(level, std::string(message));
     }
 
+    /// @brief Guards the lines.
     std::mutex mutex;
+    /// @brief The lines written, in order.
     std::vector<std::pair<Level, std::string>> lines;
 };
 

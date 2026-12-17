@@ -7,8 +7,8 @@
 
 #include "application/component_pick.hpp"
 #include "application/stream_classifier.hpp"
-#include "session/channel_stream_state.hpp"
 #include "domain/contract.hpp"
+#include "session/channel_stream_state.hpp"
 #include "session/value_mapping.hpp"
 
 namespace qvntuner {
@@ -19,6 +19,9 @@ using qvn::application::ComponentClass;
 
 /// @brief Finds what the line-up knows of a component, when it knows it as the same kind of stream.
 /// @tparam Kind The kind of stream the programme map names.
+/// @param listed The component of the programme map.
+/// @param known The streams the line-up knows.
+/// @return The stream of the line-up, or null.
 template <class Kind>
 const Kind* known_as(const qvn::application::ListedComponent& listed, const std::vector<Stream>& known) noexcept
 {
@@ -32,6 +35,9 @@ const Kind* known_as(const qvn::application::ListedComponent& listed, const std:
 /// @details The kind and the language are the map's; the codec, the purposes and the pages come from the line-up when it knows the
 /// component as the same kind of stream, and from the stream type, or a plain default, when it does not, as for a line-up restored from an
 /// older file or a component that appeared after the scan.
+/// @param listed The component of the programme map.
+/// @param known The streams the line-up knows.
+/// @return The stream.
 Stream described_by(const qvn::application::ListedComponent& listed, const std::vector<Stream>& known)
 {
     const qvn::application::StreamClassifier classifier;

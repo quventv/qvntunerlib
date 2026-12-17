@@ -77,6 +77,9 @@ public:
     void note_success(std::size_t tuner);
 
 private:
+    /// @brief Gives each device of the roster its state; the lock is held.
+    /// @param entries The roster.
+    /// @return The views, in the order of the roster.
     [[nodiscard]] std::vector<DeviceView> describe(const std::vector<DeviceRoster::Entry>& entries) const;
     /// @brief Takes a listing of the machine into the roster; the lock is held.
     void adopt(std::vector<TunerDevice> listed) const;

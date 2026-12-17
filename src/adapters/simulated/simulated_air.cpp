@@ -14,36 +14,54 @@ using application::TunerError;
 
 /// @brief What a multiplex asks of a device.
 struct Needs {
+    /// @brief The delivery system.
     DeliverySystem system;
+    /// @brief The channel width, for a terrestrial multiplex.
     std::optional<std::uint32_t> bandwidth_hertz;
+    /// @brief The symbol rate, for a cable or satellite multiplex.
     std::optional<std::uint32_t> symbol_rate;
+    /// @brief Whether the multiplex names a physical layer pipe.
     bool plp;
 };
 
+/// @brief Reads what each kind of multiplex asks of a device.
 class NeedsOf final : public domain::MultiplexVisitor<Needs> {
 public:
+    /// @inheritdoc
     Needs visit(const domain::TerrestrialMultiplex& multiplex) override
     {
         const bool second = multiplex.generation() == domain::TerrestrialGeneration::second;
         return {second ? DeliverySystem::dvb_t2 : DeliverySystem::dvb_t, multiplex.bandwidth_hertz(), std::nullopt, multiplex.plp().has_value()};
     }
 
+    /// @inheritdoc
     Needs visit(const domain::CableMultiplex& multiplex) override { return {DeliverySystem::dvb_c, std::nullopt, multiplex.symbol_rate(), false}; }
 
+    /// @inheritdoc
     Needs visit(const domain::SatelliteMultiplex& multiplex) override
     {
         const bool second = multiplex.generation() == domain::SatelliteGeneration::second;
         return {second ? DeliverySystem::dvb_s2 : DeliverySystem::dvb_s, std::nullopt, multiplex.symbol_rate(), false};
     }
 
+    /// @inheritdoc
     Needs visit(const domain::AtscMultiplex&) override { return {DeliverySystem::atsc, std::nullopt, std::nullopt, false}; }
 };
 
+/// @brief Tells whether a value lies in a range.
+/// @param range The range, or nothing for a quantity the device states no range of.
+/// @param value The value.
+/// @return True when there is no range or the value is inside it, ends included.
 bool within(const std::optional<application::ValueRange>& range, std::uint64_t value) noexcept
 {
     return !range.has_value() || (value >= range->min && value <= range->max);
 }
 
+/// @brief Tells whether a system of a passport holds a multiplex in its frequency, symbol rate and width.
+/// @param system The system.
+/// @param multiplex The multiplex.
+/// @param needs What the multiplex asks.
+/// @return True when each quantity the multiplex states is within what the system states.
 bool lists(const ReceptionSystem& system, const domain::Multiplex& multiplex, const Needs& needs)
 {
     if (!within(system.frequency_hertz, multiplex.frequency().hertz())) { return false; }

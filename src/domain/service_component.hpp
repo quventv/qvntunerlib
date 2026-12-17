@@ -135,6 +135,7 @@ protected:
     ServiceComponent& operator=(const ServiceComponent&) = default;
 
 private:
+    /// @brief The packet identifier.
     PacketId pid_;
 };
 
@@ -151,9 +152,11 @@ public:
     [[nodiscard]] VideoCodec codec() const noexcept { return codec_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief How the picture is coded.
     VideoCodec codec_;
 };
 
@@ -181,11 +184,15 @@ public:
     [[nodiscard]] AudioPurpose purpose() const noexcept { return purpose_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief How the sound is coded.
     AudioCodec codec_;
+    /// @brief The language of the sound.
     LanguageCode language_;
+    /// @brief What the stream is meant for.
     AudioPurpose purpose_;
 };
 
@@ -220,12 +227,17 @@ public:
     [[nodiscard]] std::uint16_t ancillary_page() const noexcept { return ancillary_page_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The language of the subtitles.
     LanguageCode language_;
+    /// @brief How the subtitles are meant to be read.
     SubtitleStyle style_;
+    /// @brief The composition page.
     std::uint16_t composition_page_;
+    /// @brief The ancillary page.
     std::uint16_t ancillary_page_;
 };
 
@@ -253,11 +265,15 @@ public:
     [[nodiscard]] std::uint16_t page() const noexcept { return page_.value(); }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The language of the page.
     LanguageCode language_;
+    /// @brief What the page carries.
     TeletextPurpose purpose_;
+    /// @brief The page number.
     TeletextPage page_;
 };
 
@@ -274,9 +290,11 @@ public:
     [[nodiscard]] std::uint8_t stream_type() const noexcept { return stream_type_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The stream type of the programme map.
     std::uint8_t stream_type_;
 };
 

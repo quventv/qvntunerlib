@@ -59,6 +59,7 @@ public:
     }
 
 private:
+    /// @brief The catalog of the build.
     qvntuner::BackendCatalog catalog_;
 };
 

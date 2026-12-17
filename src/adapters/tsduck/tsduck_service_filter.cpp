@@ -26,11 +26,16 @@ constexpr std::size_t conditional_access_size = 4;
 
 class TsduckServiceFilter::Tables final : private ts::TableHandlerInterface {
 public:
+    /// @brief Makes the collector of one service.
+    /// @param service The service to keep.
     explicit Tables(domain::ServiceId service) : service_(service.value()), demux_(duck_, this)
     {
         demux_.addPID(ts::PID_PAT);
     }
 
+    /// @brief Appends the packets of the service, replacing the programme table with one that names it alone.
+    /// @param packets Whole packets.
+    /// @param kept Receives the kept packets.
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept)
     {
         for (std::size_t at = 0; at + ts::PKT_SIZE <= packets.size(); at += ts::PKT_SIZE) {
@@ -56,9 +61,12 @@ public:
         }
     }
 
+    /// @brief Tells whether the programme table lists the service.
+    /// @return True when it does.
     [[nodiscard]] bool found() const noexcept { return !programmes_.empty(); }
 
 private:
+    /// @inheritdoc
     void handleTable(ts::SectionDemux&, const ts::BinaryTable& table) override
     {
         if (table.tableId() == ts::TID_PAT) {
@@ -68,6 +76,8 @@ private:
         }
     }
 
+    /// @brief Takes a programme association table: follows the map of the service, or forgets it when the table drops it.
+    /// @param all The table.
     void read_programmes(const ts::PAT& all)
     {
         if (!all.isValid()) {
@@ -93,6 +103,8 @@ private:
         packetizer.getPackets(programmes_);
     }
 
+    /// @brief Takes a programme map of the service: keeps its streams, its clock and its entitlement messages.
+    /// @param map The map; one of another service is passed over.
     void read_map(const ts::PMT& map)
     {
         if (!map.isValid() || map.service_id != service_) {
@@ -121,6 +133,7 @@ private:
         }
     }
 
+    /// @brief Stops listening to the map of the service and forgets its streams.
     void forget_map()
     {
         if (map_pid_ != ts::PID_NULL) {

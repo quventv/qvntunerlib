@@ -1,5 +1,5 @@
 #include <chrono>
-#include <string>
+#include <cstdint>
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,12 +16,19 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Tells whether bytes start with one scalar of a value and nothing else is read.
+/// @param bytes The bytes.
+/// @param value The expected scalar.
+/// @return `true` if the scalar is that value and takes all the bytes; otherwise `false`.
 constexpr bool decodes(std::string_view bytes, std::uint32_t value)
 {
     const Utf8Scalar scalar(bytes);
     return scalar.length == bytes.size() && scalar.value == value;
 }
 
+/// @brief Tells whether bytes start with no scalar.
+/// @param bytes The bytes.
+/// @return `true` if no scalar is read; otherwise `false`.
 constexpr bool refuses(std::string_view bytes) { return Utf8Scalar(bytes).length == 0; }
 
 } // namespace

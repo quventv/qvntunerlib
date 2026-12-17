@@ -1,5 +1,6 @@
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/present.hpp"
 #include "application/drop_report.hpp"
@@ -10,6 +11,7 @@ using Clock = DropReport::Clock;
 
 namespace {
 
+/// @brief The instant the cases start at.
 constexpr Clock::time_point start{std::chrono::seconds(1000)};
 
 } // namespace

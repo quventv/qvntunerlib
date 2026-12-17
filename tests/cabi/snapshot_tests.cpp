@@ -1,5 +1,3 @@
-#include <chrono>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +14,8 @@ using qvn::cabi::Records;
 
 namespace {
 
+/// @brief Makes a snapshot of two channels, the first with two components.
+/// @return The snapshot.
 std::unique_ptr<qvn_channels> two_channels()
 {
     qvntuner::Channel first{1, "Uno", 1, 2, 3, 546'000'000, {}};
@@ -29,6 +29,9 @@ std::unique_ptr<qvn_channels> two_channels()
     return snapshot;
 }
 
+/// @brief Makes an event with two genres and two ratings.
+/// @param title The title.
+/// @return The event.
 qvntuner::GuideEvent event_named(std::string title)
 {
     qvntuner::GuideEvent event;

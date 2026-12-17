@@ -1,9 +1,9 @@
 #pragma once
 
-#include <httplib.h>
-
 #include <string>
 #include <thread>
+
+#include <httplib.h>
 
 #include "delivery/route_group.hpp"
 
@@ -22,6 +22,7 @@ public:
         server_.wait_until_ready();
     }
 
+    /// @brief Stops the server and waits for its thread.
     ~Served()
     {
         server_.stop();
@@ -40,8 +41,11 @@ public:
     [[nodiscard]] int port() const noexcept { return port_; }
 
 private:
+    /// @brief The server.
     httplib::Server server_;
+    /// @brief The thread the server listens on.
     std::thread worker_;
+    /// @brief The port the server listens on.
     int port_ = 0;
 };
 

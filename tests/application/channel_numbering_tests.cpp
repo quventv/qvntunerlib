@@ -15,11 +15,20 @@ using qvn::domain::ServiceId;
 
 namespace {
 
+/// @brief Makes a scanned service.
+/// @param network The original network.
+/// @param stream The transport stream.
+/// @param id The service identifier.
+/// @param lcn The logical channel number, or zero for none.
+/// @return The service.
 ScannedService service(std::uint16_t network, std::uint16_t stream, std::uint16_t id, int lcn = 0)
 {
     return ScannedService{network, stream, ServiceId(id), lcn == 0 ? std::nullopt : std::optional(Lcn::from(lcn).value()), "service"};
 }
 
+/// @brief Lists the numbers the services were given.
+/// @param numbered The numbered services.
+/// @return The service identifier and the number of each.
 std::vector<std::pair<std::uint16_t, std::uint32_t>> numbers_of(const std::vector<NumberedService>& numbered)
 {
     std::vector<std::pair<std::uint16_t, std::uint32_t>> said;
@@ -92,6 +101,7 @@ TEST_CASE("No service numbers nothing", "[application][numbering]")
 {
     CHECK(ChannelNumbering().number({}).empty());
 }
+
 TEST_CASE("Conflicting announcements of one identity choose the lowest full carrier in every permutation", "[application][numbering]")
 {
     using namespace qvn::domain;

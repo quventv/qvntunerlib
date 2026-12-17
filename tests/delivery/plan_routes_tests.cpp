@@ -1,8 +1,8 @@
 #include <chrono>
-#include <utility>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -18,6 +18,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/scanPlansCases.json");

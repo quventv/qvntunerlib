@@ -41,13 +41,19 @@ try {
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Dgram, [Net.Sockets.ProtocolType]::Unspecified)
     $socket.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($socketPath))
     $socket.ReceiveTimeout = 10000
-    function FreePort {
+    <#
+    .SYNOPSIS
+    Finds a TCP port nobody listens on.
+    .OUTPUTS
+    The port.
+    #>
+    function Get-FreePort {
         $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
         try { $listener.Start(); return $listener.LocalEndpoint.Port } finally { $listener.Stop() }
     }
-    $devicePort = FreePort
-    $apiPort = FreePort
-    while ($apiPort -eq $devicePort) { $apiPort = FreePort }
+    $devicePort = Get-FreePort
+    $apiPort = Get-FreePort
+    while ($apiPort -eq $devicePort) { $apiPort = Get-FreePort }
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
@@ -166,6 +172,14 @@ try {
         $childErrors.WaitAsync([TimeSpan]::FromSeconds(2)).GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $Work 'restored-child.log')
     }
     Write-Output 'Restart fixture: restored lineup and generation one before readiness; explicit scan advanced to generation two.'
+    <#
+    .SYNOPSIS
+    Tells whether a process is alive and not a zombie.
+    .PARAMETER Id
+    The identifier of the process.
+    .OUTPUTS
+    True when it is running; otherwise false.
+    #>
     function Test-Running([int] $Id) {
         $stat = "/proc/$Id/stat"
         if (-not (Test-Path -LiteralPath $stat)) { return $false }
@@ -240,10 +254,18 @@ try {
             [IO.File]::SetUnixFileMode($data, $originalMode)
         }
     }
+    <#
+    .SYNOPSIS
+    Starts the host as a console over the recording gate.
+    .PARAMETER DataDirectory
+    The data folder of the host.
+    .OUTPUTS
+    A table of the process, its API port and the copies of its two streams.
+    #>
     function Start-ConsoleFixture([string] $DataDirectory) {
-        $device = FreePort
-        $api = FreePort
-        while ($api -eq $device) { $api = FreePort }
+        $device = Get-FreePort
+        $api = Get-FreePort
+        while ($api -eq $device) { $api = Get-FreePort }
         $consoleInfo = [Diagnostics.ProcessStartInfo]::new($Executable)
         $consoleInfo.UseShellExecute = $false
         $consoleInfo.RedirectStandardOutput = $true

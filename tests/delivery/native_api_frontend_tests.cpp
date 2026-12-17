@@ -1,14 +1,17 @@
 #include <algorithm>
-#include <format>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <format>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <optional>
-#include <sstream>
-#include <string>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,9 +19,9 @@
 #include "../support/eventually.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
+#include "memory_logos.hpp"
 #include "native_api_doubles.hpp"
 #include "recording_diagnostics.hpp"
-#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace std::chrono_literals;
@@ -26,9 +29,14 @@ using qvn::delivery::NativeApiFrontend;
 
 namespace {
 
+/// @brief The token the frontend is configured with.
 constexpr const char* secret = "0123456789abcdef";
 
+/// @brief Serves the native interface over fakes on a free port.
 struct Served {
+    /// @brief Starts the frontend.
+    /// @param token The token it is configured with, or empty.
+    /// @param diagnostics Takes the lines it writes.
     explicit Served(std::string token = secret,
         std::shared_ptr<qvn::application::Diagnostics> diagnostics = std::make_shared<qvn::application::SilentDiagnostics>())
         : api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::move(diagnostics), std::chrono::milliseconds(5))
@@ -36,14 +44,23 @@ struct Served {
         port = api.start("127.0.0.1", 0).value();
     }
 
+    /// @brief The guide the frontend reads.
     qvn::testing::SettableGuide guide;
+    /// @brief The logos the frontend reads.
     qvn::application::LogoArchive logos = qvn::testing::memory_logos();
+    /// @brief The line-up the frontend reads.
     qvn::testing::SettableLineup lineup;
+    /// @brief The scans the frontend controls.
     qvn::testing::ScriptedScans scans;
+    /// @brief The signal of two tuners.
     qvn::application::SignalBoard signal{2};
+    /// @brief The devices the frontend lists.
     qvn::testing::SettableDevices devices;
+    /// @brief The recording leases, disabled.
     qvn::application::DisabledRecordingLeases recordings;
+    /// @brief The frontend under test.
     NativeApiFrontend api;
+    /// @brief The port the frontend listens on.
     std::uint16_t port = 0;
 };
 
@@ -84,6 +101,7 @@ TEST_CASE("The native interface answers its health and nothing outside its versi
     REQUIRE(written);
     CHECK(written->status == 404);
 }
+
 TEST_CASE("The line-up is listed with each channel's identity, and its names escaped", "[delivery][api]")
 {
     Served served;
@@ -166,6 +184,7 @@ TEST_CASE("A scan the device cannot start is a conflict naming why", "[delivery]
     CHECK(answer->status == 409);
     CHECK(answer->body == R"({"code":"tuner.busy"})");
 }
+
 TEST_CASE("The signal names each tuner, closed or with what its driver states", "[delivery][api]")
 {
     Served served;
@@ -253,6 +272,8 @@ namespace {
 /// @brief Reads the signal stream of a frontend until told to leave, and notes what it was answered.
 class StreamReader final {
 public:
+    /// @brief Starts reading the stream.
+    /// @param port The port of the frontend.
     explicit StreamReader(std::uint16_t port)
         : thread_([this, port] {
               httplib::Client client("127.0.0.1", port);
@@ -263,20 +284,32 @@ public:
           })
     {
     }
+    /// @brief Tells the reader to leave.
     ~StreamReader() { leave_ = true; }
 
+    /// @brief Tells whether the stream was served.
+    /// @return `true` if it was; otherwise `false`.
     [[nodiscard]] bool streaming() const noexcept { return streaming_; }
+    /// @brief Tells whether the frontend answered, with the stream or with a refusal.
+    /// @return `true` if it did; otherwise `false`.
     [[nodiscard]] bool answered() const noexcept { return streaming_ || refused_; }
+    /// @brief Leaves the stream and waits for the reader to end.
     void leave() { leave_ = true; thread_.join(); }
 
 private:
+    /// @brief Whether the reader is to leave.
     std::atomic<bool> leave_{false};
+    /// @brief Whether the stream was served.
     std::atomic<bool> streaming_{false};
+    /// @brief Whether a refusal came instead.
     std::atomic<bool> refused_{false};
+    /// @brief The thread that reads.
     std::jthread thread_;
 };
 
 /// @brief Waits for a reader to be answered, for as long as a loaded machine may take.
+/// @param reader The reader.
+/// @return `true` if it was answered in time; otherwise `false`.
 bool answered_in_time(const StreamReader& reader)
 {
     return qvn::testing::eventually([&] { return reader.answered(); }, 10s);
@@ -385,9 +418,12 @@ TEST_CASE("A native scan response is the same whether the port takes its lines o
 
 TEST_CASE("An unavailable signal event provider ends only the affected HTTP response", "[delivery][api]")
 {
+    /// @brief A signal whose reading throws.
     class FailedSignal final : public qvn::application::SignalReadings {
     public:
+        /// @inheritdoc
         std::size_t tuners() const noexcept override { return 1; }
+        /// @inheritdoc
         std::optional<qvn::application::SignalReading> read(std::size_t) const override
         {
             throw std::runtime_error("Fixture signal unavailable");
@@ -414,6 +450,7 @@ namespace {
 /// @brief Serves one read route and one route that changes state.
 class ProbeGroup final : public qvn::delivery::RouteGroup {
 public:
+    /// @inheritdoc
     void mount(httplib::Server& server, const qvn::delivery::BearerToken& token) override
     {
         server.Get("/api/v1/probe", [](const httplib::Request&, httplib::Response& response) { response.set_content("read", "text/plain"); });
@@ -421,6 +458,8 @@ public:
             response.status = token.carried_by(request) ? httplib::StatusCode::NoContent_204 : httplib::StatusCode::Unauthorized_401;
         });
     }
+
+    /// @inheritdoc
     std::optional<std::string_view> log_route(const httplib::Request& request) const override
     {
         return request.path == "/api/v1/probe" ? std::optional<std::string_view>("/api/v1/probe") : std::nullopt;

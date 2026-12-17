@@ -13,6 +13,8 @@ namespace qvn::cabi {
 namespace {
 
 /// @brief Gets the `QVN_TELETEXT_END_*` value of a reason.
+/// @param reason The reason.
+/// @return The constant.
 uint32_t end_code_of(qvntuner::TeletextEndReason reason) noexcept
 {
     switch (reason) {
@@ -28,8 +30,12 @@ uint32_t end_code_of(qvntuner::TeletextEndReason reason) noexcept
 /// @brief Fills the record of an event from its body, one overload for each alternative.
 class Filling final {
 public:
+    /// @brief Makes the filler of a record.
+    /// @param record The record, which receives the body.
     explicit Filling(qvn_teletext_event& record) noexcept : record_(record) {}
 
+    /// @brief Fills the record for a page that was stored.
+    /// @param stored The body.
     void operator()(const qvntuner::TeletextPageStored& stored) const noexcept
     {
         record_.kind = QVN_TELETEXT_EVENT_PAGE_STORED;
@@ -38,6 +44,8 @@ public:
         record_.sequence = stored.change;
     }
 
+    /// @brief Fills the record for a cue; the lines are set by the caller.
+    /// @param cue The body.
     void operator()(const qvntuner::TeletextCueShown& cue) const noexcept
     {
         record_.kind = QVN_TELETEXT_EVENT_CUE;
@@ -46,12 +54,16 @@ public:
         record_.duration_ticks = cue.duration_ticks;
     }
 
+    /// @brief Fills the record for events that were lost.
+    /// @param missed The body.
     void operator()(const qvntuner::TeletextMissed& missed) const noexcept
     {
         record_.kind = QVN_TELETEXT_EVENT_MISSED;
         record_.missed = missed.missed;
     }
 
+    /// @brief Fills the record for the end of the subscription.
+    /// @param ended The body.
     void operator()(const qvntuner::TeletextEnded& ended) const noexcept
     {
         record_.kind = QVN_TELETEXT_EVENT_ENDED;
@@ -59,6 +71,7 @@ public:
     }
 
 private:
+    /// @brief The record that receives the body.
     qvn_teletext_event& record_;
 };
 

@@ -13,22 +13,34 @@ using qvn::application::GuideWindowError;
 
 namespace {
 
+/// @brief The count of seconds of an instant.
 using Rep = std::chrono::seconds::rep;
 
+/// @brief The lowest count of seconds.
 constexpr Rep lowest = (std::numeric_limits<Rep>::min)();
+/// @brief The highest count of seconds.
 constexpr Rep highest = (std::numeric_limits<Rep>::max)();
+/// @brief The longest window, in seconds.
 constexpr Rep longest = GuideWindow::longest.count();
 
+/// @brief Makes an instant.
+/// @param seconds The seconds since the epoch.
+/// @return The instant.
 constexpr std::chrono::sys_seconds instant(Rep seconds) { return std::chrono::sys_seconds(std::chrono::seconds(seconds)); }
 
+/// @brief A pair of instants and what the window made of them is.
 struct Pair {
+    /// @brief The start.
     Rep from;
+    /// @brief The end.
     Rep to;
+    /// @brief Whether the window is accepted.
     bool accepted;
+    /// @brief The refusal, when it is not accepted.
     GuideWindowError refusal;
 };
 
-// Pairs where a signed difference would wrap.
+/// @brief Pairs where a signed difference would wrap.
 constexpr Pair pairs[] = {
     {lowest, highest, false, GuideWindowError::too_long},
     {lowest + 1, highest, false, GuideWindowError::too_long},

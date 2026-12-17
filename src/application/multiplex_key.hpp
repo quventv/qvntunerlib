@@ -27,6 +27,8 @@ enum class MultiplexDelivery {
 };
 
 /// @brief Gets the stable delivery-system code used by scan status.
+/// @param delivery The delivery system.
+/// @return The code, with static storage.
 [[nodiscard]] constexpr std::string_view code_of(MultiplexDelivery delivery) noexcept
 {
     switch (delivery) {
@@ -72,6 +74,12 @@ struct MultiplexKey {
     std::uint32_t symbol_rate;
 
     /// @brief Initializes an exact identity from all tuning parameters.
+    /// @param carrier The carrier frequency.
+    /// @param pipe The DVB-T2 pipe, if any.
+    /// @param pol The satellite polarisation, if any.
+    /// @param kind The delivery system.
+    /// @param bandwidth The terrestrial bandwidth, zero for other deliveries.
+    /// @param symbols The cable or satellite symbol rate, zero for other deliveries.
     constexpr MultiplexKey(domain::Frequency carrier, std::optional<domain::Plp> pipe,
         std::optional<domain::Polarisation> pol, MultiplexDelivery kind,
         std::uint32_t bandwidth, std::uint32_t symbols) noexcept
@@ -80,9 +88,13 @@ struct MultiplexKey {
           bandwidth_hertz(bandwidth), symbol_rate(symbols) {}
 
     /// @brief Compares the complete tuning parameters, including generation and polarisation.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend constexpr bool operator==(const MultiplexKey&, const MultiplexKey&) noexcept = default;
 
     /// @brief Orders complete tuning parameters consistently with equality.
+    /// @param left The first key.
+    /// @param right The second key.
+    /// @return The ordering of the two keys.
     [[nodiscard]] friend constexpr auto operator<=>(const MultiplexKey& left, const MultiplexKey& right) noexcept
     {
         return std::tie(left.frequency, left.delivery, left.plp, left.polarisation, left.bandwidth_hertz, left.symbol_rate)
@@ -99,6 +111,7 @@ public:
     [[nodiscard]] MultiplexKey read(const domain::Multiplex& multiplex) { return multiplex.accept(*this); }
 
 private:
+    /// @inheritdoc
     MultiplexKey visit(const domain::TerrestrialMultiplex& multiplex) override
     {
         return {multiplex.frequency(), multiplex.plp(), std::nullopt,
@@ -106,11 +119,13 @@ private:
             multiplex.bandwidth_hertz(), 0};
     }
 
+    /// @inheritdoc
     MultiplexKey visit(const domain::CableMultiplex& multiplex) override
     {
         return {multiplex.frequency(), std::nullopt, std::nullopt, MultiplexDelivery::dvb_c, 0, multiplex.symbol_rate()};
     }
 
+    /// @inheritdoc
     MultiplexKey visit(const domain::SatelliteMultiplex& multiplex) override
     {
         return {multiplex.frequency(), std::nullopt, multiplex.polarisation(),
@@ -118,6 +133,7 @@ private:
             0, multiplex.symbol_rate()};
     }
 
+    /// @inheritdoc
     MultiplexKey visit(const domain::AtscMultiplex& multiplex) override
     {
         return {multiplex.frequency(), std::nullopt, std::nullopt, MultiplexDelivery::atsc, 0, 0};

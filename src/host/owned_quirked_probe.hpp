@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <expected>
 #include <memory>
 #include <utility>
 
@@ -32,7 +34,9 @@ public:
     }
 
 private:
+    /// @brief The probe that reads the device.
     std::unique_ptr<application::DeviceCapabilityProbe> inner_;
+    /// @brief Lays the quirks over the answers.
     application::QuirkedDeviceProbe quirked_;
 };
 

@@ -10,6 +10,18 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../../cmake/NoNativeDialogs.ps1')
 . (Join-Path $PSScriptRoot '../support/process_identity.ps1')
+<#
+.SYNOPSIS
+Starts the host as a child whose two output streams are copied to files.
+.PARAMETER Arguments
+The arguments of the host.
+.PARAMETER Out
+The file that receives the standard output.
+.PARAMETER Err
+The file that receives the standard error.
+.OUTPUTS
+A table of the process, the two copies and the two files.
+#>
 function Start-Child([string[]] $Arguments, [string] $Out, [string] $Err) {
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)
     $info.UseShellExecute = $false
@@ -34,6 +46,14 @@ function Start-Child([string[]] $Arguments, [string] $Out, [string] $Err) {
         throw
     }
 }
+<#
+.SYNOPSIS
+Waits for a child to end and checks its exit code.
+.PARAMETER Child
+The table Start-Child returned.
+.PARAMETER Expected
+The exit code the child must end with.
+#>
 function Wait-Child($Child, [int] $Expected) {
     try {
         if (-not $Child.Process.WaitForExit(10000)) { throw 'Child failed to exit' }

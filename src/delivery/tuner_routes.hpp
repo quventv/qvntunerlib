@@ -29,9 +29,15 @@ public:
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief Serves the usage of the tuners, after the token is checked.
+    /// @param request The request.
+    /// @param response The answer.
+    /// @param token The secret the request has to carry.
     void serve(const httplib::Request& request, httplib::Response& response, const BearerToken& token) const;
 
+    /// @brief What holds each tuner.
     const application::TunerUsageSource& usage_;
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

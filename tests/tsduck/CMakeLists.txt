@@ -2,7 +2,7 @@ if(NOT TARGET qvn::tsduck)
     return()
 endif()
 if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
-    # An imported target is seen only from the folder that found it.
+    # Only the folder that found it sees an imported target.
     find_package(TSDuck 3.45 REQUIRED)
     find_package(Catch2 3.16 CONFIG REQUIRED)
 
@@ -49,7 +49,8 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
     endif()
 
     include(Catch)
-    # The label selects the cases that need TSDuck itself, the only ones a bridge compiler runs.
+    # The label selects the cases that need TSDuck itself.
+    # Those are the only ones a bridge compiler runs.
     catch_discover_tests(qvn_tsduck_tests PROPERTIES TIMEOUT 60 LABELS tsduck DISCOVERY_MODE PRE_TEST)
     add_test(NAME tuner_probe_argument_validation COMMAND ${CMAKE_COMMAND}
         -DPROBE=$<TARGET_FILE:qvn_tuner_probe> -P ${CMAKE_CURRENT_SOURCE_DIR}/probe_arguments.cmake)
@@ -58,7 +59,8 @@ endif()
 
 if(WIN32 OR APPLE)
     find_package(spdlog CONFIG REQUIRED)
-    # The failure map names no TSDuck type: the host compiles it too.
+    # The failure map names no TSDuck type.
+    # The host compiles it too.
     add_executable(qvn_tsduck_proxy_tests proxy_tests.cpp failure_map_tests.cpp ../support/no_dialogs.cpp)
     find_package(nlohmann_json CONFIG REQUIRED)
     target_link_libraries(qvn_tsduck_proxy_tests PRIVATE qvn::tsduck Catch2::Catch2WithMain spdlog::spdlog nlohmann_json::nlohmann_json)
@@ -121,7 +123,7 @@ if(WIN32 OR APPLE)
     target_compile_definitions(qvn_tsduck_old_minor_tests PRIVATE QVN_TD_OLD_MINOR)
     add_dependencies(qvn_tsduck_old_minor_tests qvn_tsduck_old_minor_bridge)
 
-    # A bridge that acts out a script proves the proxy without a tuner.
+    # A scripted bridge proves the proxy without a tuner.
     add_executable(qvn_tsduck_scripted_tests scripted_proxy_tests.cpp ../support/no_dialogs.cpp)
     target_link_libraries(qvn_tsduck_scripted_tests PRIVATE qvn::tsduck Catch2::Catch2WithMain spdlog::spdlog)
     qvn_target_warnings(qvn_tsduck_scripted_tests)

@@ -89,8 +89,10 @@ public:
     [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open(const qvntuner::Options&) const override { fail(); }
 
 private:
+    /// @brief Throws as the way says.
     [[noreturn]] void fail() const;
 
+    /// @brief How every call fails.
     Way way_;
 };
 

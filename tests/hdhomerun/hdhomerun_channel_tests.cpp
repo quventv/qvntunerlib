@@ -1,20 +1,22 @@
-#include <catch2/catch_test_macros.hpp>
-#include "../support/eventually.hpp"
-#include "../support/present.hpp"
-
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/eventually.hpp"
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
-#include "application/silent_diagnostics.hpp"
 #include "adapters/hdhomerun/hdhomerun_backend.hpp"
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
-#include "fake_hdhomerun.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "fake_hdhomerun.hpp"
 
 using namespace qvn;
 
@@ -111,6 +113,7 @@ TEST_CASE("A missing decoder warning is written once to the diagnostics of the r
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.backend") == 1);
     CHECK(diagnostics->last_message("hdhomerun.backend").find("no multiplex decoder") != std::string::npos);
 }
+
 TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a scripted local device", "[hdhomerun][wire]")
 {
     using namespace std::chrono_literals;
@@ -157,5 +160,5 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     CHECK(std::ranges::any_of(commands, [](const auto& command) { return command.first == "/tuner0/channel" && command.second == "auto:546000000"; }));
     CHECK(std::ranges::any_of(commands, [](const auto& command) { return command.first == "/tuner0/target" && command.second == "none"; }));
     REQUIRE_FALSE(commands.empty());
-    CHECK(commands.back() == qvn::testing::FakeHdHomeRun::Command{"/tuner0/lockkey","none"});
+    CHECK(commands.back() == qvn::testing::FakeHdHomeRun::Command{"/tuner0/lockkey", "none"});
 }

@@ -55,6 +55,7 @@ public:
         std::shared_ptr<application::Diagnostics> diagnostics = {});
 
     /// @brief Gets tuners now, asking on a thread of its own.
+    /// @return The tuners with names that tell them apart, or why they could not be read or named.
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override;
 
     /// @inheritdoc

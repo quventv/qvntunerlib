@@ -37,12 +37,23 @@ public:
     }
 
 private:
+    /// @brief Writes a line, or counts it as a failure when it cannot be written.
+    /// @param level The level of the line.
+    /// @param condition The literal that names the condition.
+    /// @param outcome What happened to the stream.
+    /// @param detail The detail, or empty.
     void report(spdlog::level::level_enum level, const char* condition, std::string_view outcome, std::string_view detail) noexcept
     {
         if (logger_ && written(level, condition, outcome, detail)) { return; }
         if (failures_) { failures_->record(); }
     }
 
+    /// @brief Writes a line.
+    /// @param level The level of the line.
+    /// @param condition The literal that names the condition.
+    /// @param outcome What happened to the stream.
+    /// @param detail The detail, or empty.
+    /// @return `true` if the line was written; otherwise, `false`.
     [[nodiscard]] bool written(spdlog::level::level_enum level, const char* condition, std::string_view outcome, std::string_view detail) const noexcept
     {
         try {
@@ -55,8 +66,11 @@ private:
         }
     }
 
+    /// @brief The name the lines carry.
     std::string_view backend_;
+    /// @brief The logger the lines go to, or null.
     std::shared_ptr<spdlog::logger> logger_;
+    /// @brief Counts the lines that could not be written, or null.
     std::shared_ptr<application::LogFailureReporter> failures_;
 };
 

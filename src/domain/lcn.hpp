@@ -33,11 +33,15 @@ public:
     [[nodiscard]] constexpr std::uint16_t value() const noexcept { return value_; }
 
     /// @brief Orders two channel numbers as a viewer counts them.
+    /// @return The ordering.
     [[nodiscard]] friend constexpr auto operator<=>(Lcn, Lcn) noexcept = default;
 
 private:
+    /// @brief Holds a number already checked.
+    /// @param value The number.
     constexpr explicit Lcn(std::uint16_t value) noexcept : value_(value) {}
 
+    /// @brief The number.
     std::uint16_t value_;
 };
 

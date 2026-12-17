@@ -38,10 +38,13 @@ namespace qvn::host {
 #if defined(__linux__)
 namespace {
 
+/// @brief The name of the unit.
 constexpr std::string_view service_name = "qvntuner.service";
+/// @brief The first line of a unit this program wrote.
 constexpr std::string_view marker = "# qvntuner managed service";
-/// @brief The longest the service manager may take to answer, and the pause between two looks at it.
+/// @brief The longest the service manager may take to answer.
 constexpr std::chrono::seconds manager_wait{20};
+/// @brief The pause between two looks at the manager.
 constexpr std::chrono::milliseconds manager_poll{100};
 /// @brief The permissions of a unit file, readable by every user.
 constexpr mode_t unit_mode = 0644;
@@ -199,12 +202,17 @@ private:
         return sent == static_cast<ssize_t>(message.size());
     }
 
+    /// @brief Set when a stop is requested.
     const std::atomic_bool& stop_;
+    /// @brief The notification socket the manager named.
     std::string address_;
+    /// @brief Whether the host announced itself ready.
     bool ready_ = false;
 };
 
 /// @brief Creates the unit file, refusing to follow a link or to replace a file.
+/// @param path The path of the unit.
+/// @param unit The contents.
 /// @return Nothing, or the refusal; a file that could not be written completely is removed.
 [[nodiscard]] std::expected<void, std::string> write_unit(const std::filesystem::path& path, const std::string& unit)
 {
@@ -220,6 +228,8 @@ private:
 }
 
 /// @brief Registers a written unit with the manager and, when that fails, takes the registration back.
+/// @param path The path of the unit.
+/// @param scope The manager.
 /// @return Nothing, or the refusal; one that could not be taken back in full says so.
 [[nodiscard]] std::expected<void, std::string> enable_unit(const std::filesystem::path& path, ServiceScope scope)
 {
@@ -238,6 +248,7 @@ private:
     if (!disabled || !removed || !reloaded) { return std::unexpected(enabled.error() + "; registration rollback incomplete"); }
     return enabled;
 }
+
 } // namespace
 #endif
 

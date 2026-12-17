@@ -10,36 +10,66 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The table identifier of a programme map.
 constexpr std::uint8_t map_table_id = 0x02;
+/// @brief The bytes of a section from its table identifier to its last section number.
 constexpr std::size_t header_size = 8;
+/// @brief Where the clock identifier starts in a section.
 constexpr std::size_t clock_offset = 8;
+/// @brief Where the length of the programme descriptors starts in a section.
 constexpr std::size_t program_info_offset = 10;
+/// @brief Where the first component entry starts in a section that has no programme descriptors.
 constexpr std::size_t first_entry_offset = 12;
+/// @brief The bytes of a component entry before its descriptors.
 constexpr std::size_t entry_size = 5;
+/// @brief The bytes of the checksum that ends a section.
 constexpr std::size_t checksum_size = 4;
+/// @brief The tag of the descriptor that gives the language of an audio component.
 constexpr std::uint8_t audio_language_tag = 0x0A;
+/// @brief The tag of the descriptor that gives the language of a subtitle component.
 constexpr std::uint8_t subtitling_tag = 0x59;
+/// @brief The tag of the descriptor that gives the language of a teletext component.
 constexpr std::uint8_t teletext_tag = 0x56;
+/// @brief The bytes an adaptation field needs to carry a clock.
 constexpr std::size_t clock_field_size = 7;
+/// @brief Where the programme number starts in a section.
 constexpr std::size_t program_offset = 3;
+/// @brief Where the section number is in a section.
 constexpr std::size_t section_number_offset = 6;
+/// @brief Where the last section number is in a section.
 constexpr std::size_t last_section_number_offset = 7;
+/// @brief The bytes of a section before the bytes its length counts.
 constexpr std::size_t length_prefix_size = 3;
+/// @brief The bits of a length byte that belong to the length.
 constexpr std::uint8_t length_high_mask = 0x0F;
+/// @brief The bits of the version number of a section.
 constexpr std::uint8_t version_mask = 0x1F;
+/// @brief The reserved bits that go with the high bits of an identifier.
 constexpr std::uint8_t reserved_pid_bits = 0xE0;
+/// @brief The reserved bits that go with the high bits of a length.
 constexpr std::uint8_t reserved_length_bits = 0xF0;
+/// @brief The bits that mark a long section with the section length that follows.
 constexpr std::uint8_t long_section_bits = 0xB0;
+/// @brief The bits that mark a section as the current one.
 constexpr std::uint8_t current_section_bits = 0xC1;
+/// @brief The flag of the first packet of a section.
 constexpr std::uint8_t unit_start_flag = 0x40;
+/// @brief The bits that mark a packet that has a payload and no adaptation field.
 constexpr std::uint8_t payload_only_bits = 0x10;
+/// @brief The bits that mark a packet that has an adaptation field and no payload.
 constexpr std::uint8_t adaptation_only_bits = 0x20;
+/// @brief Where the flags of the adaptation field are in a packet.
 constexpr std::size_t pcr_flags_offset = 5;
+/// @brief Where the clock reference starts in a packet.
 constexpr std::size_t pcr_offset = 6;
+/// @brief The bytes of the clock reference.
 constexpr std::size_t pcr_size = 6;
+/// @brief The value that fills what is left of a packet.
 constexpr std::uint8_t padding_byte = 0xFF;
 
 /// @brief Gets the descriptor tag that carries the language of a class, or none.
+/// @param kind The class.
+/// @return The tag; zero for a class that declares no language.
 std::uint8_t language_tag_of(ComponentClass kind) noexcept
 {
     switch (kind) {
@@ -53,6 +83,7 @@ std::uint8_t language_tag_of(ComponentClass kind) noexcept
 }
 
 /// @brief Reads the language of the first descriptor that declares one.
+/// @param entry The entry, whose language is set when its descriptors give one.
 void read_language(ComponentEntry& entry) noexcept
 {
     const auto tag = language_tag_of(entry.kind);

@@ -1,4 +1,4 @@
-/* Uses the C interface of an installed package. */
+/// @file Uses the C interface of an installed package.
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -12,7 +12,7 @@
 #include <time.h>
 #endif
 
-/* Gives the threads of a bridge time to act before the next round. */
+/// @brief Gives the threads of a bridge time to act before the next round.
 static void pause_briefly(void)
 {
 #if defined(_WIN32)
@@ -23,6 +23,8 @@ static void pause_briefly(void)
 #endif
 }
 
+/// @brief Makes and destroys catalogs of the installed library.
+/// @return 0 when the library answers as its header says; otherwise 1.
 int main(void)
 {
     qvn_catalog* catalog = nullptr;

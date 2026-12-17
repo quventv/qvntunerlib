@@ -20,6 +20,7 @@ public:
     [[nodiscard]] std::unique_ptr<application::Tuner> operator()(std::size_t tuner) const { return backend_.tuner(tuner); }
 
 private:
+    /// @brief The backend the tuners are made by.
     const application::TunerBackend& backend_;
 };
 

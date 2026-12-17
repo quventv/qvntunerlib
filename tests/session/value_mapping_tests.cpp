@@ -1,22 +1,25 @@
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "application/guide_now.hpp"
-#include "application/logo_archive.hpp"
-#include "application/silent_diagnostics.hpp"
-#include "application/multiplex_key.hpp"
-#include "application/teletext/page_cache.hpp"
 #include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
+#include "application/guide_now.hpp"
+#include "application/logo_archive.hpp"
+#include "application/multiplex_key.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "application/teletext/page_cache.hpp"
 #include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
 #include "domain/service_vocabulary.hpp"
@@ -28,11 +31,30 @@ using session::ValueMapping;
 namespace {
 
 /// @brief Makes the channel of a service with a name; the name is moved in, never copied from a literal inside the aggregate.
+/// @param name The name.
+/// @return The channel.
 application::Channel channel_named(std::string name)
 {
     application::ScannedService service{0x20FA, 0x0102, domain::ServiceId(0x1F40), std::nullopt, std::move(name)};
     return application::Channel{application::NumberedService{std::move(service), 7},
         std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+}
+
+/// @brief Checks that every enumerator of an internal vocabulary reaches the public enumerator of the same code, and that the
+/// list holds them all: the value after the last one must read as unknown.
+/// @tparam Internal The internal enumeration.
+/// @tparam Count The number of enumerators.
+/// @param all Every enumerator.
+template <typename Internal, std::size_t Count>
+    requires std::is_enum_v<Internal>
+void expect_same_codes(const std::array<Internal, Count>& all)
+{
+    for (const Internal each : all) {
+        INFO(application::code_of(each));
+        CHECK(qvntuner::code_of(ValueMapping().of(each)) == application::code_of(each));
+    }
+    using Public = decltype(ValueMapping().of(std::declval<Internal>()));
+    CHECK(qvntuner::code_of(static_cast<Public>(Count)) == "unknown");
 }
 
 } // namespace
@@ -206,23 +228,6 @@ TEST_CASE("A passport on which nothing was read maps to one on which nothing is 
     CHECK_FALSE(mapped.tuner_group);
     CHECK_FALSE(mapped.trial);
 }
-namespace {
-
-/// @brief Checks that every enumerator of an internal vocabulary reaches the public enumerator of the same code, and that the
-/// list holds them all: the value after the last one must read as unknown.
-template <typename Internal, std::size_t Count>
-    requires std::is_enum_v<Internal>
-void expect_same_codes(const std::array<Internal, Count>& all)
-{
-    for (const Internal each : all) {
-        INFO(application::code_of(each));
-        CHECK(qvntuner::code_of(ValueMapping().of(each)) == application::code_of(each));
-    }
-    using Public = decltype(ValueMapping().of(std::declval<Internal>()));
-    CHECK(qvntuner::code_of(static_cast<Public>(Count)) == "unknown");
-}
-
-} // namespace
 
 TEST_CASE("Every closed vocabulary of the passport reaches the public enumerator that carries its code", "[session][values]")
 {
@@ -246,6 +251,7 @@ TEST_CASE("Every closed vocabulary of the passport reaches the public enumerator
         PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported, PassportNotice::quirk_applied,
         PassportNotice::statistic_scale_unknown});
 }
+
 TEST_CASE("An event of the guide keeps its times, its texts, each main genre once and the ratings that name an age", "[session][values][guide]")
 {
     application::GuideEvent event{1, 2, domain::ServiceId(3), 77, std::chrono::sys_seconds(std::chrono::seconds(1'000)), std::chrono::seconds(600), "Title", "Short", {}};
@@ -445,6 +451,7 @@ TEST_CASE("A refresh that was never refused has no refusal and every outcome map
     CHECK(ValueMapping().of(GuideRefreshOutcome::interrupted) == qvntuner::GuideRefreshOutcome::interrupted);
     CHECK(ValueMapping().of(GuideRefreshOutcome::failed) == qvntuner::GuideRefreshOutcome::failed);
 }
+
 TEST_CASE("A channel carries the logo its service has in the catalogue and none for another", "[session][values][logo]")
 {
     application::LogoArchive logos(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());

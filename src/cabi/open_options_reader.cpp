@@ -17,9 +17,13 @@ namespace qvn::cabi {
 
 namespace {
 
+/// @brief The highest packet identifier a selector may name.
 constexpr std::uint32_t most_pid = 0xFFFF;
 
 /// @brief Reads one selector of the caller's array into a structure of this library.
+/// @param options The options of the caller.
+/// @param index The position of the selector.
+/// @return The selector, with the bytes the caller's element does not cover left zero.
 qvn_component_selector selector_at(const qvn_open_options& options, std::size_t index)
 {
     qvn_component_selector selector{};

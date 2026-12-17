@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Proves the contracts of the scripts the Linux builder runs.
+#
+# bash tests/packaging/jammy_builder_contract_tests.sh <jammy-build-contract.sh>
+#
+# The script runs on Linux with bash and git, over a repository it makes and removes.
 set -euo pipefail
 . "${1:?Path to jammy-build-contract.sh}"
 fixture=$(mktemp -d)

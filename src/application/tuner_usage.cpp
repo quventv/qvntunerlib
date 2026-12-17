@@ -4,7 +4,9 @@ namespace qvn::application {
 
 namespace {
 
-// Whole-tuner holders show their purpose; viewers and recordings read free.
+/// @brief Names what a whole-tuner holder uses the tuner for; viewers and recordings read free.
+/// @param requester What the reservation is for.
+/// @return The use.
 [[nodiscard]] constexpr TunerUseKind use_of_reservation(Requester requester) noexcept
 {
     switch (requester) {

@@ -159,6 +159,9 @@ template <std::integral Number>
 
 /// @brief Runs `--stream <device> <hertz> <seconds>`.
 /// @param arguments The command line, from the program name.
+/// @param platform The platform shared with the stream.
+/// @param diagnostic The probe diagnostic sink.
+/// @param telemetry The probe condition reporter.
 /// @return The exit code.
 int stream_command(char* const arguments[], const std::shared_ptr<const adapters::TsduckPlatform>& platform,
     const std::shared_ptr<application::StreamDiagnostic>& diagnostic, application::Telemetry& telemetry)

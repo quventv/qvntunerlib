@@ -117,9 +117,11 @@ public:
     virtual ~CarrierDiscovery() = default;
 
     /// @brief Gets the carrier actually reported by the last successful tune, or nothing.
+    /// @return The carrier, or null.
     [[nodiscard]] virtual std::shared_ptr<const domain::Multiplex> actual_carrier() const = 0;
 
     /// @brief Gets the additional carriers described by the most recent scan read.
+    /// @return The carriers.
     [[nodiscard]] virtual std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const = 0;
 
 protected:

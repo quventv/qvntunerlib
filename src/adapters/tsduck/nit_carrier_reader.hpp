@@ -3,13 +3,12 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
-#include <vector>
-
 #include "application/tuner.hpp"
 #include "domain/multiplex.hpp"
 #include "tsTransportStreamId.h"
@@ -61,12 +60,20 @@ public:
         const domain::Multiplex& current) const;
 
     /// @brief Reads NIT/SDT from an already-running stream without changing its lifecycle.
+    /// @param duck The decoder context.
+    /// @param tuner The tuner, already started; its receive timeout is put back.
+    /// @param current The requested carrier.
+    /// @param timeout The most time to spend.
     /// @param abort The optional cancellation role.
     /// @return The network evidence, cancellation, or a timeout configuration or restoration failure.
     [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
         const domain::Multiplex& current, std::chrono::milliseconds timeout, const ts::AbortInterface* abort = nullptr) const;
 
     /// @brief Reads NIT/SDT from an already-running stream, measuring the time on a clock of the caller.
+    /// @param duck The decoder context.
+    /// @param tuner The tuner, already started; its receive timeout is put back.
+    /// @param current The requested carrier.
+    /// @param timeout The most time to spend, measured on clock.
     /// @param clock The clock the deadline and each receive are measured on; it outlives the call.
     /// @param abort The optional cancellation role.
     /// @return As the overload that uses the clock of the system.
@@ -82,6 +89,7 @@ private:
 /// @param selected The requested pipe, if any.
 /// @param announced The network evidence.
 /// @param confirmation Whether an unreported selected pipe is a refusal.
+/// @return Nothing, plp_required for no pipe asked where the network announces several, or plp_unsupported for a pipe the network contradicts or, when confirmation is required, does not report.
 [[nodiscard]] std::expected<void, application::TunerError> verify_pipe(std::optional<domain::Plp> selected,
     const NitCarriers& announced, PipeConfirmation confirmation);
 

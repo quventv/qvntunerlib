@@ -1,12 +1,13 @@
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
 #include <thread>
 #include <vector>
 
-#include "application/teletext/use_count.hpp"
+#include <catch2/catch_test_macros.hpp>
+
 #include "../support/present.hpp"
+#include "application/teletext/use_count.hpp"
 
 using namespace std::chrono_literals;
 using qvn::application::teletext::UseCount;
@@ -14,6 +15,7 @@ using Clock = UseCount::Clock;
 
 namespace {
 
+/// @brief The instant the objects of the cases are created at.
 constexpr Clock::time_point start{std::chrono::seconds(1000)};
 
 } // namespace

@@ -9,6 +9,9 @@ using qvn::delivery::TokenGate;
 
 namespace {
 
+/// @brief Makes a request that carries a value in its authorization header.
+/// @param value The value.
+/// @return The request.
 httplib::Request carrying(const std::string& value)
 {
     httplib::Request request;

@@ -45,6 +45,14 @@ public:
     }
 
 private:
+    /// @brief Parses a document, handing the objects of one depth to a function when one is given.
+    /// @param contents The text.
+    /// @param deepest The deepest nesting allowed.
+    /// @param element Receives each object of the depth, or null.
+    /// @param depth The depth of the objects to hand over.
+    /// @return The document without those objects.
+    /// @exception std::invalid_argument The nesting is deeper than allowed, an object repeats a key, or `element` refused an object.
+    /// @exception nlohmann::json::exception The text is not JSON.
     [[nodiscard]] nlohmann::json read(std::string_view contents, int deepest, const Element* element, int depth) const
     {
         using Json = nlohmann::json;

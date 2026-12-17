@@ -21,9 +21,15 @@ public:
     [[nodiscard]] constexpr std::string_view view() const noexcept { return view_; }
 
 private:
+    /// @brief The bits of a byte that tell a continuation byte.
     static constexpr unsigned char continuation_mask = 0xC0;
+    /// @brief The value of those bits in a continuation byte.
     static constexpr unsigned char continuation_marker = 0x80;
 
+    /// @brief Finds the length of the longest prefix of at most `limit` bytes that ends between two characters.
+    /// @param text The text.
+    /// @param limit The most bytes.
+    /// @return The length.
     static constexpr std::size_t boundary(std::string_view text, std::size_t limit) noexcept
     {
         std::size_t length = (std::min)(text.size(), limit);
@@ -32,6 +38,7 @@ private:
         return length;
     }
 
+    /// @brief The prefix.
     std::string_view view_;
 };
 

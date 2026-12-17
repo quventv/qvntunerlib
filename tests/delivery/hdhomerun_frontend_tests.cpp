@@ -2,27 +2,31 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <expected>
 #include <fstream>
-#include <nlohmann/json.hpp>
 #include <memory>
 #include <mutex>
-#include <sstream>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <nlohmann/json.hpp>
 
 #include "../support/eventually.hpp"
-#include "refusal.hpp"
-#include <catch2/matchers/catch_matchers_string.hpp>
-
 #include "application/diagnostics.hpp"
 #include "delivery/channel_refusal_documents.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "native_api_doubles.hpp"
 #include "recording_diagnostics.hpp"
+#include "refusal.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::delivery;
@@ -36,14 +40,22 @@ namespace {
 /// @brief Returns queued test packets and the configured stream end.
 class QueuedStream final : public qvn::application::ChannelStream {
 public:
+    /// @brief Makes a stream and counts it as open.
+    /// @param chunks What the reads give, in order.
+    /// @param end The end the stream gives once the chunks are read.
+    /// @param open Counts the streams that are open.
+    /// @param fail Whether the read throws instead of giving the end.
     QueuedStream(std::deque<std::vector<std::uint8_t>> chunks, qvn::application::StreamEnd end, std::atomic<int>& open, bool fail)
         : chunks_(std::move(chunks)), end_(end), open_(open), fail_(fail)
     {
         ++open_;
     }
 
+    /// @brief Counts the stream as closed.
     ~QueuedStream() override { --open_; }
 
+    /// @inheritdoc
+    /// @exception std::runtime_error When the stream was made to fail and its chunks are read.
     std::expected<std::vector<std::uint8_t>, qvn::application::StreamEnd> read(std::chrono::milliseconds) override
     {
         if (chunks_.empty()) {
@@ -56,14 +68,20 @@ public:
     }
 
 private:
+    /// @brief What the reads give, in order.
     std::deque<std::vector<std::uint8_t>> chunks_;
+    /// @brief The end the stream gives once the chunks are read.
     qvn::application::StreamEnd end_;
+    /// @brief Counts the streams that are open.
     std::atomic<int>& open_;
+    /// @brief Whether the read throws instead of giving the end.
     bool fail_;
 };
 
+/// @brief Opens queued streams, or the refusal a case sets.
 class FakeStreams final : public qvn::application::ChannelStreams {
 public:
+    /// @inheritdoc
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> open(std::uint32_t number) override
     {
         const std::scoped_lock lock(mutex);
@@ -78,18 +96,27 @@ public:
         return std::make_unique<QueuedStream>(chunks, end, open_streams, fail);
     }
 
+    /// @brief Guards the members below it.
     mutable std::mutex mutex;
+    /// @brief The channels asked for, in order.
     std::vector<std::uint32_t> asked;
+    /// @brief The refusal every opening gives, when set.
     std::optional<qvn::application::ChannelOpenError> refusal;
-    /// How many asks answer that the tuners are held before the others are served.
+    /// @brief How many asks answer that the tuners are held before the others are served.
     int busy_times = 0;
+    /// @brief What the reads of each stream give.
     std::deque<std::vector<std::uint8_t>> chunks;
+    /// @brief The end each stream gives once its chunks are read.
     qvn::application::StreamEnd end = qvn::application::StreamEnd::source_ended;
+    /// @brief How many streams are open.
     std::atomic<int> open_streams{0};
+    /// @brief Whether the reads throw instead of giving the end.
     bool fail = false;
 };
 
 /// @brief Writes the lines a port took as text, one for each line: the level in brackets, the site, the message.
+/// @param diagnostics The port.
+/// @return The text.
 std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 {
     std::string text;
@@ -99,7 +126,10 @@ std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
     return text;
 }
 
+/// @brief Holds a frontend with the fakes it reads and the lines it writes.
 struct Rig {
+    /// @brief Makes a rig with one channel.
+    /// @param bounds The bounds of the streams.
     explicit Rig(HdHomeRunStreamBounds bounds = {})
         : frontend(DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, scans, diagnostics, bounds)
     {
@@ -107,14 +137,22 @@ struct Rig {
         lineup.listed.push_back(NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1});
     }
 
+    /// @brief Keeps the lines the frontend writes.
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
 
+    /// @brief Gets the lines the frontend wrote as text.
+    /// @return The text.
     [[nodiscard]] std::string written() const { return text_of(*diagnostics); }
 
+    /// @brief The line-up the frontend reads.
     qvn::testing::SettableLineup lineup;
+    /// @brief The streams the frontend opens.
     FakeStreams streams;
+    /// @brief The recording leases, disabled.
     qvn::application::DisabledRecordingLeases recordings;
+    /// @brief The scans the frontend reads.
     qvn::testing::ScriptedScans scans;
+    /// @brief The frontend under test.
     HdHomeRunFrontend frontend;
 };
 
@@ -242,6 +280,7 @@ TEST_CASE("Each request is logged at debug with its status", "[delivery][fronten
 
     CHECK_THAT(rig.written(), ContainsSubstring("[debug]") && ContainsSubstring("frontend.request") && ContainsSubstring("HDHomeRun GET /discover.json -> 200"));
 }
+
 TEST_CASE("A channel is streamed as a transport stream until its source ends, and the tuner is given back", "[delivery][frontend][stream]")
 {
     Rig rig;
@@ -338,6 +377,7 @@ TEST_CASE("Viewers that wait for a busy tuner are bounded and the next is refuse
     CHECK(std::ranges::count(statuses, 200) == 1);
     rig.frontend.stop();
 }
+
 TEST_CASE("A channel the line-up does not hold is not found, and one without signal is unavailable", "[delivery][frontend][stream]")
 {
     Rig rig;
@@ -458,10 +498,15 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
 TEST_CASE("A viewer refused for any reason is told its code in the body, with the status an HDHomeRun client reads", "[delivery][frontend][stream]")
 {
     using qvn::application::ChannelOpenError;
+    /// @brief A refusal and the answer it gets.
     struct Expected {
+        /// @brief The refusal of the opening.
         ChannelOpenError error;
+        /// @brief The status of the answer.
         int status;
+        /// @brief The code in the body.
         std::string code;
+        /// @brief Whether the answer says that the tuners are held.
         bool busy;
     };
     const std::array expected{
@@ -500,8 +545,11 @@ TEST_CASE("A recording refused keeps the statuses of the lease routes and no hea
 {
     using qvn::application::ChannelOpenError;
     using qvn::application::Requester;
+    /// @brief A refusal and the status of the answer.
     struct Expected {
+        /// @brief The refusal of the opening.
         ChannelOpenError error;
+        /// @brief The status of the answer.
         int status;
     };
     const std::array expected{
@@ -591,6 +639,7 @@ TEST_CASE("The listener serves, streams and stops, and no line is lost to a form
     CHECK(rig.streams.open_streams == 0);
     CHECK(rig.diagnostics->lost() == 0);
 }
+
 TEST_CASE("An unexpected stream reader failure closes that response and leaves the listener usable", "[delivery][frontend][stream]")
 {
     Rig rig;

@@ -7,6 +7,7 @@ namespace {
 /// @brief Stands for the SAT>IP frontend in a build that does not hold it.
 class AbsentSatIpService final : public SatIpService {
 public:
+    /// @inheritdoc
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
         if (!options.satip.has_value()) { return {}; }

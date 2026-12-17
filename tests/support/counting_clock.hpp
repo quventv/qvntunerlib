@@ -33,7 +33,9 @@ public:
     [[nodiscard]] unsigned reads() const noexcept { return reads_.load(); }
 
 private:
+    /// @brief The clock moved by hand.
     ManualSteadyClock inner_;
+    /// @brief How many readings were made.
     mutable std::atomic<unsigned> reads_{0};
 };
 

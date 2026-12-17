@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,6 +18,7 @@
 #include "tsPMT.h"
 #include "tsSDT.h"
 #include "tsServiceDescriptor.h"
+#include "tsTSPacket.h"
 
 // TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
@@ -25,15 +28,27 @@ using Bytes = std::vector<std::uint8_t>;
 
 namespace {
 
+/// @brief The transport stream of the recordings.
 constexpr std::uint16_t transport = 203;
+/// @brief The network of the recordings.
 constexpr std::uint16_t network = 8572;
 
+/// @brief A conditional access descriptor.
 const Bytes access_descriptor{0x09, 0x04, 0x06, 0x04, 0xE1, 0x00};
+/// @brief An audio descriptor that names Italian.
 const Bytes italian_audio{0x0A, 0x04, 'i', 't', 'a', 0x00};
+/// @brief A subtitling descriptor that names Italian.
 const Bytes subtitling{0x59, 0x08, 'i', 't', 'a', 0x10, 0x00, 0x01, 0x00, 0x01};
+/// @brief A teletext descriptor that names Italian.
 const Bytes teletext{0x56, 0x05, 'i', 't', 'a', 0x09, 0x00};
 
 /// @brief Describes a service by type, provider and name in a service table.
+/// @param table The service table.
+/// @param service The service.
+/// @param type The service type.
+/// @param provider The provider.
+/// @param name The name.
+/// @param scrambled Whether the table calls the service scrambled.
 void describe(ts::SDT& table, std::uint16_t service, std::uint8_t type, const ts::UString& provider, const ts::UString& name, bool scrambled)
 {
     ts::DuckContext duck;
@@ -41,6 +56,11 @@ void describe(ts::SDT& table, std::uint16_t service, std::uint8_t type, const ts
     table.services[service].CA_controlled = scrambled;
 }
 
+/// @brief Adds a stream to a programme map.
+/// @param map The programme map.
+/// @param pid The packet identifier of the stream.
+/// @param type The stream type.
+/// @param descriptors The descriptors of the stream.
 void add_stream(ts::PMT& map, ts::PID pid, std::uint8_t type, const std::vector<Bytes>& descriptors = {})
 {
     auto& stream = map.streams[pid];
@@ -51,13 +71,21 @@ void add_stream(ts::PMT& map, ts::PID pid, std::uint8_t type, const std::vector<
 /// @brief Names a component in one line.
 class Text final : public domain::ServiceComponentVisitor<std::string> {
 public:
+    /// @inheritdoc
     std::string visit(const domain::VideoComponent& component) override { return "video " + std::to_string(component.pid()); }
+    /// @inheritdoc
     std::string visit(const domain::AudioComponent& component) override { return "audio " + std::to_string(component.pid()) + " " + component.language().text(); }
+    /// @inheritdoc
     std::string visit(const domain::SubtitleComponent& component) override { return "subtitle " + std::to_string(component.pid()); }
+    /// @inheritdoc
     std::string visit(const domain::TeletextComponent& component) override { return "teletext " + std::to_string(component.pid()); }
+    /// @inheritdoc
     std::string visit(const domain::DataComponent& component) override { return "data " + std::to_string(component.pid()); }
 };
 
+/// @brief Names the components of a service.
+/// @param details The details of the service.
+/// @return One line for each component.
 std::vector<std::string> texts(const domain::ServiceDetails& details)
 {
     std::vector<std::string> listed;
@@ -67,6 +95,7 @@ std::vector<std::string> texts(const domain::ServiceDetails& details)
 }
 
 /// @brief Builds a multiplex of five services: a high definition one, a scrambled radio, an unknown type, a typeless and a bare one.
+/// @return The packets of the multiplex.
 Bytes multiplex()
 {
     ts::SDT services(true, 1, true, transport, network);
@@ -96,11 +125,26 @@ Bytes multiplex()
     return bytes;
 }
 
+/// @brief Reads the services of a recording.
+/// @param bytes The packets.
+/// @return The services.
 std::vector<application::ScannedService> read(const Bytes& bytes)
 {
     auto services = adapters::TsServiceReader().read(bytes);
     REQUIRE(services);
     return std::move(*services);
+}
+
+/// @brief Feeds the whole packets of a recording to the collection of programmes.
+/// @param programmes The collection.
+/// @param bytes The packets.
+void feed_packets(adapters::ServiceProgrammes& programmes, std::span<const std::uint8_t> bytes)
+{
+    for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
+        ts::TSPacket packet;
+        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+        programmes.feed(packet);
+    }
 }
 
 } // namespace
@@ -179,9 +223,13 @@ TEST_CASE("A conditional access descriptor in a programme map scrambles a servic
 
 TEST_CASE("Every announced service type names a kind and only the high definition ones say so", "[tsduck][details]")
 {
+    /// @brief What a service type is expected to give.
     struct Row {
+        /// @brief The service type.
         std::uint8_t type;
+        /// @brief The kind the type names.
         domain::ServiceKind kind;
+        /// @brief Whether the type says high definition, when it says.
         std::optional<bool> high_definition;
     };
     using domain::ServiceKind;
@@ -222,11 +270,7 @@ TEST_CASE("A programme map for a service the service table omits still describes
     qvn::testing::append_tables(bytes, 0x100, {&known});
     qvn::testing::append_tables(bytes, 0x130, {&extra});
     adapters::ServiceProgrammes programmes(duck);
-    for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
-        ts::TSPacket packet;
-        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
-        programmes.feed(packet);
-    }
+    feed_packets(programmes, bytes);
 
     const auto described = adapters::ServiceDetailsReader().read(duck, &services, &programmes);
 
@@ -254,11 +298,7 @@ TEST_CASE("A service whose descriptors leave entries out says how many in one de
     qvn::testing::append_tables(bytes, 0x100, {&map});
     qvn::testing::append_tables(bytes, 0x110, {&whole});
     adapters::ServiceProgrammes programmes(duck, diagnostics);
-    for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
-        ts::TSPacket packet;
-        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
-        programmes.feed(packet);
-    }
+    feed_packets(programmes, bytes);
 
     const auto described = adapters::ServiceDetailsReader(diagnostics).read(duck, nullptr, &programmes);
 
@@ -266,6 +306,7 @@ TEST_CASE("A service whose descriptors leave entries out says how many in one de
     REQUIRE(diagnostics.count(application::DiagnosticLevel::debug, "service.descriptors") == 1);
     CHECK(diagnostics.last_message("service.descriptors") == "Service 1 left out 1 descriptor entries and met 1 descriptors cut short.");
 }
+
 TEST_CASE("Without tables there is nothing to describe", "[tsduck][details]")
 {
     ts::DuckContext duck;
@@ -284,13 +325,7 @@ TEST_CASE("The programme collection is complete once every listed service has it
     ts::PMT second(1, true, 2, 0x111);
     add_stream(second, 0x111, 0x03);
     adapters::ServiceProgrammes programmes(duck);
-    const auto feed = [&](const Bytes& bytes) {
-        for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
-            ts::TSPacket packet;
-            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
-            programmes.feed(packet);
-        }
-    };
+    const auto feed = [&](const Bytes& bytes) { feed_packets(programmes, bytes); };
     Bytes pat_packets;
     qvn::testing::append_tables(pat_packets, ts::PID_PAT, {&association});
     Bytes first_packets;
@@ -330,11 +365,7 @@ TEST_CASE("A new association table forgets the maps of services it drops or move
     qvn::testing::append_tables(maps, 0x110, {&second});
     adapters::ServiceProgrammes programmes(duck);
     const auto feed = [&](const Bytes& bytes, std::size_t from, std::size_t count) {
-        for (std::size_t at = from; at < from + count; at += ts::PKT_SIZE) {
-            ts::TSPacket packet;
-            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
-            programmes.feed(packet);
-        }
+        feed_packets(programmes, std::span<const std::uint8_t>(bytes).subspan(from, count));
     };
     feed(associations, 0, ts::PKT_SIZE);
     feed(maps, 0, maps.size());
@@ -367,11 +398,7 @@ TEST_CASE("A programme map on a packet identifier an association gave up is no l
     const auto feed = [&](ts::PID pid, const ts::AbstractTable& table, std::uint8_t continuity) {
         Bytes bytes;
         qvn::testing::append_tables(bytes, pid, {&table}, continuity);
-        for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
-            ts::TSPacket packet;
-            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
-            programmes.feed(packet);
-        }
+        feed_packets(programmes, bytes);
     };
 
     feed(ts::PID_PAT, first_listing, 0);
@@ -388,6 +415,7 @@ TEST_CASE("A programme map on a packet identifier an association gave up is no l
     CHECK(programmes.programmes().size() == 1);
     CHECK(programmes.complete());
 }
+
 TEST_CASE("Without programme maps a service keeps what its service table says and its streams stay unknown", "[tsduck][details]")
 {
     ts::SDT services(true, 1, true, transport, network);

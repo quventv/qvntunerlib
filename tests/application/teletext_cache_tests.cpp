@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
@@ -17,8 +19,15 @@ using namespace qvn::application::teletext;
 
 namespace {
 
+/// @brief Makes the pages.
 const testing::TeletextPageBuilder build{};
 
+/// @brief Makes a page.
+/// @param magazine The magazine.
+/// @param number The page number.
+/// @param subcode The sub-code.
+/// @param mark The character at row 1, column 0.
+/// @return The page.
 TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t subcode = 0, char32_t mark = U' ')
 {
     auto header = build.plain_header(magazine, number);
@@ -28,18 +37,28 @@ TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t s
     return page;
 }
 
+/// @brief Makes a key.
+/// @param magazine The magazine.
+/// @param number The page number.
+/// @param subcode The sub-code.
+/// @return The key.
 TeletextPageKey key_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t subcode = 0)
 {
     return {magazine, number, subcode};
 }
 
 /// @brief Gets the key of the page stored at a count; the counts below 1023 are all different and none is the key the cases name apart.
+/// @param count The count.
+/// @return The key.
 TeletextPageKey key_at(std::size_t count)
 {
     return key_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count / 8 % 128), 0);
 }
 
 /// @brief Stores the pages of the counts from `first` up to `last`, the lowest count the oldest.
+/// @param cache The cache.
+/// @param first The first count.
+/// @param last The count after the last.
 void store(TeletextPageCache& cache, std::size_t first, std::size_t last)
 {
     for (std::size_t count = first; count < last; ++count) {
@@ -48,10 +67,14 @@ void store(TeletextPageCache& cache, std::size_t first, std::size_t last)
     }
 }
 
+/// @brief The magazine of the page a case keeps.
 constexpr std::uint8_t kept_magazine = 8;
+/// @brief The number of the page a case keeps.
 constexpr std::uint8_t kept_page = 0x7F;
 
 /// @brief Reads the character a cached page shows at row 1, column 0.
+/// @param page The page, which must be there.
+/// @return The character.
 char32_t mark_of(const std::optional<TeletextPage>& page)
 {
     return testing::present(page).at(1, 0).character;

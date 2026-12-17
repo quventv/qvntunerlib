@@ -6,12 +6,18 @@
 namespace qvn::host {
 namespace {
 
+/// @brief Tells whether a path is fit to be written into a service definition.
+/// @param path The path.
+/// @return `true` for an absolute path without control characters; otherwise, `false`.
 [[nodiscard]] bool safe_path(const std::filesystem::path& path)
 {
     const auto text = path.generic_u8string();
     return path.is_absolute() && std::ranges::none_of(text, [](char8_t c) { return c < 0x20 || c == 0x7f; });
 }
 
+/// @brief Quotes an argument of a command line as the Windows service manager reads it.
+/// @param value The argument.
+/// @return The argument in quotes, with the quotes and the backslashes before them escaped.
 [[nodiscard]] std::wstring quote_windows(std::wstring_view value)
 {
     std::wstring result = L"\"";
@@ -30,6 +36,9 @@ namespace {
     return result;
 }
 
+/// @brief Quotes a path as the `ExecStart` line of a unit reads it.
+/// @param path The path.
+/// @return The path in quotes, with the quote, the backslash and the percent sign escaped.
 [[nodiscard]] std::string quote_systemd(const std::filesystem::path& path)
 {
     const auto bytes = path.generic_u8string();
@@ -48,6 +57,9 @@ namespace {
     return result;
 }
 
+/// @brief Writes a path as the `EnvironmentFile` line of a unit reads it.
+/// @param path The path.
+/// @return The path, with the percent sign doubled.
 [[nodiscard]] std::string systemd_environment_path(const std::filesystem::path& path)
 {
     const auto bytes = path.generic_u8string();

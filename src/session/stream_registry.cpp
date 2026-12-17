@@ -50,6 +50,7 @@ std::expected<void, application::StreamEnd> OpenStream::make_ready(std::chrono::
     if (carried_ == carry_.size()) { return fill(wait); }
     return {};
 }
+
 std::expected<void, application::StreamEnd> OpenStream::fill(std::chrono::milliseconds wait)
 {
     carried_ = 0;

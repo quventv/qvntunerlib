@@ -39,9 +39,11 @@ enum class GuidePutResult {
 class GuideEventSource {
 public:
     virtual ~GuideEventSource() = default;
+
     /// @brief Gets the current events.
     /// @return A copy of the events.
     [[nodiscard]] virtual std::vector<GuideEvent> events() const = 0;
+
     /// @brief Reads each event in turn, so that a reader that keeps a few of them does not copy the lot.
     /// @details The source holds no lock while it calls `each`, which may call back into it: what is read is what the source held
     /// when the read began. The default reads a copy.
@@ -50,6 +52,7 @@ public:
     {
         for (const auto& event : events()) { each(event); }
     }
+
     /// @brief Reads the events of one service in turn, so that a reader of one channel does not walk the events of every other.
     /// @details The default walks every event and keeps the ones of the service; a source that keeps its events by service reads
     /// only those. As with `visit`, no lock is held while `each` runs.
@@ -61,12 +64,15 @@ public:
             if (event.identity() == service) { each(event); }
         });
     }
+
     /// @brief Gets the revision of the events.
     /// @return A number that changes with the events, or nothing when the source does not track them.
     [[nodiscard]] virtual std::optional<std::uint64_t> content_revision() const noexcept { return std::nullopt; }
+
     /// @brief Reports an invalid event observed while assembling the guide.
     /// @details Never throws: a reporter that fails leaves the guide as it was.
     virtual void report_invalid() const noexcept = 0;
+
 protected:
     GuideEventSource() = default;
 };
@@ -125,14 +131,18 @@ public:
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_.load(std::memory_order_acquire); }
 
 private:
+    /// @brief The network, stream, service and event identifiers that name one event.
     using Key = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
     /// @brief The events a read holds after the lock is left; an event is never changed, only replaced.
     using Held = std::vector<std::shared_ptr<const GuideEvent>>;
 
-    // Sweeps the full store at most once per forward minute.
+    /// @brief Drops the events that ended, when the store is full; at most once for each minute the clock moves forward.
+    /// @param now The present instant; the lock is held.
     void sweep(std::chrono::sys_seconds now);
 
-    // Warns through the telemetry and counts a refusal.
+    /// @brief Warns through the telemetry and counts a refusal.
+    /// @param site The constant that names where the warning arose.
+    /// @param message The text.
     void warn(std::string_view site, std::string_view message) const noexcept;
 
     std::size_t capacity_;

@@ -1,10 +1,14 @@
-#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <string>
+
+#include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../application/teletext_page_builder.hpp"
 #include "delivery/teletext_documents.hpp"
 #include "delivery/teletext_routes.hpp"
-#include "../application/teletext_page_builder.hpp"
 
 using namespace qvn;
 using application::teletext::TeletextCue;
@@ -12,12 +16,18 @@ using application::teletext::TeletextPage;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The document.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/teletextCases.json");
     return nlohmann::json::parse(file);
 }
 
+/// @brief Gets the body of a document of the cases.
+/// @param all The shared cases.
+/// @param name The name of the document.
+/// @return The body.
 std::string body_of(const nlohmann::json& all, const char* name)
 {
     return all.at("documents").at(name).at("body").get<std::string>();

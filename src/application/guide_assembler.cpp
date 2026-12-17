@@ -18,13 +18,20 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The network, stream, service and event identifiers that name one announced event.
 using EventKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
 
+/// @brief Names the channel of an event in a document that lists none.
+/// @param event The event.
+/// @return The DVB triple as text.
 std::string channel_of(const GuideEvent& event)
 {
     return ServiceIdentityText::to_text(event.identity());
 }
 
+/// @brief Writes an instant as XMLTV does, in universal time.
+/// @param time The instant.
+/// @return The text.
 std::string instant(std::chrono::sys_seconds time)
 {
     return std::format("{:%Y%m%d%H%M%S} +0000", time);
@@ -101,12 +108,18 @@ std::string programme(const GuideEvent& event, std::string_view channel, std::st
     return written;
 }
 
+/// @brief The head of every document.
 constexpr std::string_view opening = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n";
 
+/// @brief The network, stream and service identifiers that name one service.
 using ServiceKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>;
+/// @brief The channels a document lists, by service.
 using ListedChannels = std::map<ServiceKey, const GuideChannel*>;
 
-/// Writes the element of each listed service once, in order, and gives back the services it wrote.
+/// @brief Writes the element of each listed service once, in order, and gives back the services it wrote.
+/// @param channels The channels, in output order.
+/// @param document The document, which receives the elements.
+/// @return The services written, each with the first channel that named it.
 ListedChannels write_channels(std::span<const GuideChannel> channels, std::string& document)
 {
     ListedChannels listed;

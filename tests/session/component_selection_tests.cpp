@@ -1,4 +1,7 @@
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +18,8 @@ using qvntuner::Error;
 
 namespace {
 
+/// @brief Reads the shared cases.
+/// @return The cases.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/componentCases.json");

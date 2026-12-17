@@ -1,9 +1,11 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <string>
 #include <string_view>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../support/present.hpp"
 #include "../support/scratch_path.hpp"
@@ -15,6 +17,8 @@ using qvn::adapters::linuxdvb::SysfsUsbIdentity;
 namespace {
 
 /// @brief Writes a file, making the folders it stands in.
+/// @param file The file.
+/// @param text The bytes.
 void write_file(const std::filesystem::path& file, std::string_view text)
 {
     std::filesystem::create_directories(file.parent_path());
@@ -22,6 +26,9 @@ void write_file(const std::filesystem::path& file, std::string_view text)
 }
 
 /// @brief Writes the two identifier files of a device folder.
+/// @param folder The device folder.
+/// @param vendor The text of the vendor file.
+/// @param product The text of the product file.
 void write_identity(const std::filesystem::path& folder, std::string_view vendor, std::string_view product)
 {
     write_file(folder / "idVendor", vendor);

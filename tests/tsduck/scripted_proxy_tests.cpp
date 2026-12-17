@@ -1,9 +1,5 @@
-#include "application/silent_diagnostics.hpp"
-#include "adapters/tsduck/tsduck_bridge_backend.hpp"
-#include "../support/bridge_log_scope.hpp"
-#include "component_text.hpp"
-
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -11,6 +7,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "../support/bridge_log_scope.hpp"
+#include "adapters/tsduck/tsduck_bridge_backend.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "component_text.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/sinks/ostream_sink.h>
@@ -25,17 +26,22 @@ namespace {
 /// @brief Keeps the signal readings a tune reports.
 class Readings final : public application::ScanSignalObserver {
 public:
+    /// @inheritdoc
     void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
     {
         try { seen.push_back(reading); } catch (...) { lost = true; }
     }
+    /// @brief The readings the tune reported.
     std::vector<application::SignalReading> seen;
+    /// @brief Whether a reading could not be kept.
     bool lost = false;
 };
 
 /// @brief Opens the scripted tuner a device name selects and collects what the proxy logs.
 class ScriptedTuner final {
 public:
+    /// @brief Opens the tuner the script names.
+    /// @param script The device name that selects the script.
     explicit ScriptedTuner(std::string script)
         : backend_(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::move(script), 2s})
     {
@@ -48,24 +54,37 @@ public:
     ScriptedTuner(const ScriptedTuner&) = delete;
     ScriptedTuner& operator=(const ScriptedTuner&) = delete;
 
+    /// @brief Reaches the discovery of the carriers.
+    /// @return The tuner as a discovery.
     [[nodiscard]] application::CarrierDiscovery& discovery() const
     {
         return dynamic_cast<application::CarrierDiscovery&>(*tuner);
     }
+    /// @brief Reads what the proxy logged.
+    /// @return The lines, each with its level.
     [[nodiscard]] std::string log() const { return log_.str(); }
+    /// @brief Reaches the backend.
+    /// @return The backend.
     [[nodiscard]] const adapters::TsduckBridgeBackend& backend() const noexcept { return backend_; }
 
+    /// @brief The scripted tuner.
     std::unique_ptr<application::Tuner> tuner;
+    /// @brief The carrier the cases tune.
     const domain::TerrestrialMultiplex carrier{*domain::Frequency::from_hertz(626'000'000), 8'000'000, std::nullopt,
         domain::TerrestrialGeneration::second};
 
 private:
+    /// @brief What the proxy logged.
     std::ostringstream log_;
+    /// @brief The backend of the bridge.
     adapters::TsduckBridgeBackend backend_;
+    /// @brief Routes the log of the bridge to the stream.
     std::optional<qvn::testing::BridgeLogScope> scope_;
 };
 
 /// @brief Reads the services of a scripted tuner after a successful tune.
+/// @param scripted The tuner.
+/// @return The services.
 [[nodiscard]] std::vector<application::ScannedService> services_of(ScriptedTuner& scripted)
 {
     REQUIRE(scripted.tuner->tune(scripted.carrier, nullptr));
@@ -75,6 +94,8 @@ private:
 }
 
 /// @brief Counts the lines that tell a read with no programme map.
+/// @param scripted The tuner whose log is read.
+/// @return The number of lines.
 [[nodiscard]] std::size_t unmapped_lines(const ScriptedTuner& scripted)
 {
     const auto log = scripted.log();
@@ -112,10 +133,13 @@ TEST_CASE("A locked carrier gives its services, the carrier it holds and the one
 
 TEST_CASE("A refused tune keeps its meaning and is logged at the level of its cause", "[tsduck][proxy][scripted]")
 {
+    /// @brief What a script is expected to give.
     struct Case {
+        /// @brief The device name that selects the script.
         const char* script;
+        /// @brief The meaning the refusal keeps.
         TunerError reason;
-        // The level the refusal is logged at.
+        /// @brief The level the refusal is logged at.
         const char* level;
     };
     for (const auto& each : {Case{"silent", TunerError::no_signal, "debug"}, Case{"cancelled", TunerError::cancelled, "debug"},
@@ -221,8 +245,11 @@ TEST_CASE("A service keeps its kind, provider, picture size, scrambling and ever
 
 TEST_CASE("Descriptions that cannot be read or matched leave the services as their identities gave them", "[tsduck][proxy][scripted]")
 {
+    /// @brief What a script is expected to log.
     struct Case {
+        /// @brief The device name that selects the script.
         const char* script;
+        /// @brief The line the proxy logs.
         const char* logged;
     };
     for (const auto& each : {Case{"unread-descriptions", "warning TSDuck service descriptions could not be read"},

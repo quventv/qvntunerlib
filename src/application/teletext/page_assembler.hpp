@@ -13,13 +13,14 @@
 
 namespace qvn::application::teletext {
 
-/// @brief The packet number of a page header, X/0.
+/// @brief The number of magazines of teletext.
 inline constexpr std::size_t magazine_count = 8;
 
-/// @brief The packet row of a page header.
+/// @brief The packet number of a page header, X/0.
 inline constexpr std::size_t packet_header = 0;
-/// @brief The first and last packet numbers of the rows of text, X/1 to X/24.
+/// @brief The packet number of the first row of text, X/1.
 inline constexpr std::size_t packet_first_text = 1;
+/// @brief The packet number of the last row of text, X/24.
 inline constexpr std::size_t packet_last_text = 24;
 /// @brief The packet number of local enhancement data, X/26.
 inline constexpr std::size_t packet_enhancement = 26;
@@ -92,43 +93,93 @@ public:
 private:
     /// @brief Holds a page while its packets arrive.
     struct Building {
+        /// @brief The rows and the header read so far.
         TeletextPageContent content;
+        /// @brief The designation of the packet X/28/0 of the page, if read.
         std::optional<std::uint8_t> page_designation;
+        /// @brief The designation of the packet X/28/4 of the page, if read.
         std::optional<std::uint8_t> page_designation_fallback;
+        /// @brief Whether the page is a basic page of text; a page that states another function is not handed on.
         bool text = true;
     };
 
     /// @brief Holds what a magazine states for all its pages.
     struct Magazine {
+        /// @brief The page in progress, if any.
         std::optional<Building> building;
+        /// @brief The designation of the packet M/29/0, if read.
         std::optional<std::uint8_t> designation;
+        /// @brief The designation of the packet M/29/4, if read.
         std::optional<std::uint8_t> designation_fallback;
     };
 
     /// @brief What a designation packet says: the designation code, 0 or 4, and the first triplet.
     struct Designation {
+        /// @brief The designation code.
         std::uint8_t code;
+        /// @brief The first triplet.
         std::uint32_t triplet;
     };
 
+    /// @brief A member that takes the packets of one kind.
     using Handler = void (TeletextPageAssembler::*)(const TeletextPacket&, Magazine&);
 
     /// @brief Says which handler takes the packets of a range of packet numbers.
     struct PacketKind {
+        /// @brief The first packet number of the range.
         std::size_t first_row;
+        /// @brief The last packet number of the range.
         std::size_t last_row;
+        /// @brief The member that takes them.
         Handler handler;
     };
 
+    /// @brief Ends the page in progress and starts a new one, unless the header is a filler or cannot be read.
+    /// @param packet The header packet.
+    /// @param magazine The magazine of the packet.
     void header(const TeletextPacket& packet, Magazine& magazine);
+
+    /// @brief Reads the address and control bits of a header.
+    /// @param packet The header packet.
+    /// @return The header, or nothing when a byte of it has two wrong bits.
     [[nodiscard]] std::optional<TeletextPageHeader> read_header(const TeletextPacket& packet) const;
+
+    /// @brief Adds a row of text to the page in progress.
+    /// @param packet The row.
+    /// @param magazine The magazine of the packet.
     void text_row(const TeletextPacket& packet, Magazine& magazine);
+
+    /// @brief Adds a packet X/26 to the page in progress.
+    /// @param packet The packet.
+    /// @param magazine The magazine of the packet.
     void enhancement(const TeletextPacket& packet, Magazine& magazine);
+
+    /// @brief Reads a packet X/28 into the page in progress.
+    /// @param packet The packet.
+    /// @param magazine The magazine of the packet.
     void page_designation(const TeletextPacket& packet, Magazine& magazine);
+
+    /// @brief Reads a packet M/29 into the magazine.
+    /// @param packet The packet.
+    /// @param magazine The magazine of the packet.
     void magazine_designation(const TeletextPacket& packet, Magazine& magazine);
+
+    /// @brief Ends the page in progress of a magazine, handing it on when it is a page of text.
+    /// @param magazine The magazine.
     void finish(Magazine& magazine);
+
+    /// @brief Counts a packet that came with no page to join.
+    /// @param packet The packet.
     void note_orphan(const TeletextPacket& packet);
+
+    /// @brief Reads the code and the first triplet of a designation packet.
+    /// @param packet The packet.
+    /// @return The designation, or nothing for a code other than 0 and 4 or an unreadable packet.
     [[nodiscard]] std::optional<Designation> read_designation(const TeletextPacket& packet);
+
+    /// @brief Reads the first triplet of a designation packet.
+    /// @param packet The packet.
+    /// @return The 18 data bits, or nothing when the triplet has two wrong bits.
     [[nodiscard]] std::optional<std::uint32_t> first_triplet(const TeletextPacket& packet) const;
 
     /// @brief The packets this assembler understands, by packet number (EN 300 706 clause 9); any other number is ignored.
@@ -140,13 +191,21 @@ private:
         {packet_magazine_designation, packet_magazine_designation, &TeletextPageAssembler::magazine_designation},
     }};
 
+    /// @brief Takes the pages.
     TeletextPageSink& sink_;
+    /// @brief Counts what the assembly did.
     TeletextAssemblyStats& assembly_;
+    /// @brief Counts what the rendering could not use.
     TeletextRenderStats& rendering_;
+    /// @brief Takes the lines of the assembler.
     Diagnostics& diagnostics_;
+    /// @brief Decodes the nibbles of a header.
     Hamming84 nibbles_;
+    /// @brief Decodes the triplets of a designation.
     Hamming2418 triplets_;
+    /// @brief Renders the pages.
     TeletextPageRenderer renderer_;
+    /// @brief The pages in progress, one for each magazine.
     std::array<Magazine, magazine_count> magazines_{};
 };
 

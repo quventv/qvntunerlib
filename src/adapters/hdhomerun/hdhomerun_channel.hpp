@@ -17,9 +17,13 @@ public:
     [[nodiscard]] std::expected<std::string, application::TunerError> encode(const domain::Multiplex& multiplex) { return multiplex.accept(*this); }
 
 private:
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::string, application::TunerError> visit(const domain::TerrestrialMultiplex& multiplex) override;
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::string, application::TunerError> visit(const domain::CableMultiplex& multiplex) override;
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::string, application::TunerError> visit(const domain::SatelliteMultiplex& multiplex) override;
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::string, application::TunerError> visit(const domain::AtscMultiplex& multiplex) override;
     [[nodiscard]] std::expected<std::string, application::TunerError> automatic(domain::Frequency frequency) const;
 };

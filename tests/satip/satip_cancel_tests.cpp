@@ -1,5 +1,6 @@
-#include "adapters/satip/satip_status.hpp"
 #include <catch2/catch_test_macros.hpp>
+
+#include "adapters/satip/satip_status.hpp"
 
 TEST_CASE("SAT>IP cancellation keeps its distinct wire and application meanings", "[satip][cancel]")
 {

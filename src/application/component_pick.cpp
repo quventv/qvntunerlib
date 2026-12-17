@@ -10,9 +10,14 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The lowest identifier a pick may name: the ones below it carry system tables.
 constexpr std::uint32_t lowest_pid = 0x0010;
+/// @brief The highest identifier a pick may name: the two above it are reserved.
 constexpr std::uint32_t highest_pid = 0x1FFE;
 
+/// @brief Tells whether a class of component declares a language.
+/// @param kind The class.
+/// @return True for audio, subtitle and teletext.
 bool declares_language(ComponentClass kind) noexcept
 {
     switch (kind) {
@@ -25,11 +30,17 @@ bool declares_language(ComponentClass kind) noexcept
     std::unreachable();
 }
 
+/// @brief Tells whether a text is a language code a pick may name.
+/// @param text The text.
+/// @return True for three lowercase letters.
 bool is_language(std::string_view text) noexcept
 {
     return !text.empty() && domain::LanguageCode::from(text).has_value();
 }
 
+/// @brief Finds a class by its name in the text form.
+/// @param name The name.
+/// @return The class, or nothing for a name this version does not know.
 std::optional<ComponentClass> class_named(std::string_view name) noexcept
 {
     for (std::size_t index = 0; index < component_class_count; ++index) {
@@ -39,6 +50,9 @@ std::optional<ComponentClass> class_named(std::string_view name) noexcept
     return std::nullopt;
 }
 
+/// @brief Reads an identifier written in decimal or as `0x` and hexadecimal digits.
+/// @param text The text.
+/// @return The number, or nothing for any other text.
 std::optional<std::uint32_t> pid_from(std::string_view text) noexcept
 {
     int base = 10;
@@ -53,6 +67,9 @@ std::optional<std::uint32_t> pid_from(std::string_view text) noexcept
     return value;
 }
 
+/// @brief Reads one `class[:language][@pid]` entry of the text form.
+/// @param entry The entry.
+/// @return The pick, or nothing for an entry outside the form.
 std::optional<ComponentPick> pick_from(std::string_view entry)
 {
     ComponentPick pick;

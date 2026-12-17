@@ -170,12 +170,17 @@ public:
     [[nodiscard]] std::expected<void, LogoError> remove(const domain::ServiceIdentity& service) override;
 
 private:
+    /// @brief One image the storage holds.
     struct Held {
+        /// @brief The format.
         LogoKind kind;
+        /// @brief The image.
         std::vector<std::byte> image;
     };
 
+    /// @brief Guards the table.
     mutable std::mutex mutex_;
+    /// @brief The images, by service.
     std::map<domain::ServiceIdentity, Held> held_;
 };
 
@@ -260,9 +265,13 @@ public:
     [[nodiscard]] std::expected<void, LogoError> remove(const domain::ServiceIdentity& service) override;
 
 private:
+    /// @brief What the archive knows of the logo of one service.
     struct Held {
+        /// @brief The format.
         LogoKind kind;
+        /// @brief The bytes of the image.
         std::size_t size;
+        /// @brief The version of the image; empty until the image is first read or set.
         std::string version;
         /// @brief Tells one holding of a service from the next, so that an answer made on an older one is not written over a newer.
         std::uint64_t generation;
@@ -320,12 +329,16 @@ private:
     std::unique_ptr<LogoStorage> storage_;
     std::shared_ptr<Diagnostics> diagnostics_;
     std::shared_ptr<const SteadyClock> clock_;
+    /// @brief Guards the cap of warnings.
     mutable std::mutex warning_mutex_;
     mutable RateWindow warnings_{warnings_per_minute, std::chrono::minutes(1)};
     mutable unsigned held_back_ = 0;
+    /// @brief Makes setting and removing take turns, so that the count of logos and the order of writes are exact.
     std::mutex writing_;
+    /// @brief Guards the table of what is kept, and nothing the storage does.
     mutable std::mutex mutex_;
     mutable std::map<domain::ServiceIdentity, Held> held_;
+    /// @brief The last generation given to a holding.
     mutable std::uint64_t generations_ = 0;
 };
 

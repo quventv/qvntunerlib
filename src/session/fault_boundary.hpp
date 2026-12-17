@@ -92,6 +92,7 @@ public:
     void note_unhandled(std::string_view site) const noexcept;
 
 private:
+    /// @brief The port that receives the cause of a fault.
     application::Diagnostics& diagnostics_;
 };
 

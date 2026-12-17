@@ -59,9 +59,12 @@ public:
 
 #if defined(_WIN32)
     /// @brief Creates a Windows platform bound to its owning vendor registry.
+    /// @param registry The registry; it outlives the platform.
+    /// @return The platform.
     [[nodiscard]] static std::unique_ptr<TsduckPlatform> create(BdaVendorExtensions& registry);
 #else
     /// @brief Creates the platform of the current native build.
+    /// @return The platform.
     [[nodiscard]] static std::unique_ptr<TsduckPlatform> create();
 #endif
 
@@ -71,15 +74,21 @@ public:
     [[nodiscard]] virtual std::string device_to_open(const std::string& asked) const = 0;
 
     /// @brief Identifies a USB model through the supported platform source.
+    /// @param path The device path or selector.
+    /// @return The identifiers, or nothing when the platform tells none.
     [[nodiscard]] virtual std::optional<TsduckDeviceIdentity> identify(std::string_view path) const = 0;
 
     /// @brief Initializes the calling thread; null means no setup is needed.
+    /// @param report Takes what the initialization reports.
+    /// @return What keeps the initialization for as long as it lives, or null.
     [[nodiscard]] virtual std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report& report) const = 0;
 
     /// @brief Whether a pipe selection needs independent NIT confirmation.
+    /// @return Whether it does.
     [[nodiscard]] virtual PipeConfirmation pipe_confirmation() const noexcept = 0;
 
     /// @brief Whether this SDK can report a separate signal quality measure.
+    /// @return True when it can.
     [[nodiscard]] virtual bool supports_quality() const noexcept = 0;
 
     /// @brief Reads the topology of a device through the platform's own interfaces, without writing a property.
@@ -93,6 +102,8 @@ public:
     }
 
     /// @brief Makes the signal role of the currently open tuner.
+    /// @param tuner The open tuner; it outlives the role.
+    /// @return The role that reads the signal of the tuner.
     [[nodiscard]] virtual std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const = 0;
 
 protected:

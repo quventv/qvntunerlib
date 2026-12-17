@@ -5,15 +5,20 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
 #include <httplib.h>
+
 #include "delivery/udp_socket.hpp"
 
 namespace qvn::testing {
@@ -21,6 +26,7 @@ namespace qvn::testing {
 /// @brief A loopback SAT>IP peer speaking the RTSP sequence and compound RTCP announcements.
 class FakeSatIp final {
 public:
+    /// @brief Binds the sockets and starts the control and video threads.
     FakeSatIp()
     {
         // The UDP sockets initialize the same platform socket runtime.
@@ -51,6 +57,7 @@ public:
         video_ = std::jthread([this](std::stop_token stop) { run_video(stop); });
     }
 
+    /// @brief Stops the threads and closes the listener.
     ~FakeSatIp()
     {
         control_.request_stop();
@@ -63,29 +70,46 @@ public:
     FakeSatIp(const FakeSatIp&) = delete;
     FakeSatIp& operator=(const FakeSatIp&) = delete;
 
+    /// @brief Tells whether the peer bound its sockets.
+    /// @return `true` when it did; otherwise `false`.
     [[nodiscard]] bool ready() const noexcept { return port_ != 0; }
+    /// @brief Gets the address of the control port.
+    /// @return The RTSP address.
     [[nodiscard]] std::string origin() const { return "rtsp://127.0.0.1:" + std::to_string(port_); }
+    /// @brief Makes the server refuse SETUP as unavailable.
+    /// @param value `true` to refuse it.
     void busy(bool value) { busy_ = value; }
+    /// @brief Sets whether the reports say the tuner has a lock.
+    /// @param value `true` for a lock.
     void locked(bool value) { locked_ = value; }
     /// @brief Makes the server send this many video frames at each tick instead of one.
+    /// @param frames The number of frames.
     void burst(unsigned frames) { burst_ = frames; }
     /// @brief Counts the video frames the server has sent since it started.
+    /// @return The count.
     [[nodiscard]] unsigned frames_sent() const noexcept { return frames_sent_.load(); }
     /// @brief Counts the OPTIONS requests the server has read.
+    /// @return The count.
     [[nodiscard]] std::size_t options_requests()
     {
         const std::scoped_lock guard(mutex_);
         return static_cast<std::size_t>(std::ranges::count_if(requests_, [](const std::string& line) { return line.starts_with("OPTIONS "); }));
     }
     /// @brief Makes the server read the SETUP request and never answer it, keeping the connection open.
+    /// @param value `true` to stay mute.
     void mute_setup(bool value) { mute_setup_ = value; }
     /// @brief Makes the server answer SETUP with a session identifier and no timeout parameter.
+    /// @param value `true` to leave the timeout out.
     void omit_session_timeout(bool value) { omit_session_timeout_ = value; }
     /// @brief Sets the timeout, in seconds, that the server states in the session header of SETUP.
+    /// @param seconds The timeout.
     void session_timeout(unsigned seconds) { session_timeout_ = seconds; }
     /// @brief Makes the server end each report with a goodbye of the sender instead of the reception announcement.
+    /// @param value `true` to end with a goodbye.
     void goodbye(bool value) { goodbye_ = value; }
     /// @brief Gets when the server read each request that begins with a method, oldest first.
+    /// @param method The method.
+    /// @return The instants.
     [[nodiscard]] std::vector<std::chrono::steady_clock::time_point> arrivals(std::string_view method)
     {
         const std::scoped_lock guard(mutex_);
@@ -95,6 +119,8 @@ public:
         }
         return found;
     }
+    /// @brief Gets the first line of every request the server has read.
+    /// @return The lines, oldest first.
     [[nodiscard]] std::vector<std::string> requests()
     {
         const std::scoped_lock guard(mutex_);
@@ -102,6 +128,8 @@ public:
     }
 
     /// @brief Constructs the APP data carried after the SES1 name.
+    /// @param text The text of the report.
+    /// @return The bytes, padded to a whole number of words.
     [[nodiscard]] std::vector<std::uint8_t> app_data(std::string_view text) const
     {
         std::vector<std::uint8_t> data{0, 0, static_cast<std::uint8_t>(text.size() >> 8), static_cast<std::uint8_t>(text.size())};
@@ -111,6 +139,10 @@ public:
     }
 
 private:
+    /// @brief Reads one request, up to its blank line.
+    /// @param socket The connection.
+    /// @param stop Ends the wait.
+    /// @return The request, or nothing when the connection ended or the request was too long.
     [[nodiscard]] std::optional<std::string> read_request(socket_t socket, std::stop_token stop)
     {
         std::string message;
@@ -125,6 +157,10 @@ private:
         return std::nullopt;
     }
 
+    /// @brief Writes all of the data to a connection.
+    /// @param socket The connection.
+    /// @param data The data.
+    /// @return `true` when all was written; otherwise `false`.
     [[nodiscard]] bool send(socket_t socket, std::string_view data)
     {
         while (!data.empty()) {
@@ -135,6 +171,9 @@ private:
         return true;
     }
 
+    /// @brief Records a request and builds its answer.
+    /// @param request The request.
+    /// @return The answer, or empty when the connection must end.
     [[nodiscard]] std::string reply(std::string_view request)
     {
         const auto line_end = request.find("\r\n");
@@ -176,6 +215,8 @@ private:
         return response + "Content-Length: 0\r\n\r\n";
     }
 
+    /// @brief Serves the control connections until stopped.
+    /// @param stop Ends the loop.
     void run_control(std::stop_token stop)
     {
         while (!stop.stop_requested()) {
@@ -194,6 +235,8 @@ private:
         }
     }
 
+    /// @brief Constructs the sender report, the description of the source and the reception announcement.
+    /// @return The compound packet.
     [[nodiscard]] std::vector<std::uint8_t> compound_rtcp() const
     {
         std::vector<std::uint8_t> rtcp{0x80, 200, 0, 6, 0x11, 0x22, 0x33, 0x44};
@@ -211,6 +254,7 @@ private:
     }
 
     /// @brief Constructs the sender report and the description of the source, then a goodbye of the sender.
+    /// @return The compound packet.
     [[nodiscard]] std::vector<std::uint8_t> compound_goodbye() const
     {
         constexpr std::size_t report_and_description = 28 + 12;
@@ -222,6 +266,8 @@ private:
     }
 
     /// @brief Writes the sequence number and the time stamp of a frame.
+    /// @param frame The frame.
+    /// @param sequence The sequence number.
     static void stamp(std::vector<std::uint8_t>& frame, std::uint16_t sequence)
     {
         frame[2] = static_cast<std::uint8_t>(sequence >> 8); frame[3] = static_cast<std::uint8_t>(sequence);
@@ -230,6 +276,8 @@ private:
         frame[6] = static_cast<std::uint8_t>(timestamp >> 8); frame[7] = static_cast<std::uint8_t>(timestamp);
     }
 
+    /// @brief Sends frames and reports to the client port until stopped.
+    /// @param stop Ends the loop.
     void run_video(std::stop_token stop)
     {
         std::vector<std::uint8_t> rtp(12 + 188 * 7, 0xff);
@@ -258,25 +306,45 @@ private:
         }
     }
 
+    /// @brief The socket the frames leave by.
     std::unique_ptr<delivery::UdpSocket> rtp_;
+    /// @brief The socket the reports leave by.
     std::unique_ptr<delivery::UdpSocket> rtcp_;
+    /// @brief The even port the frames leave from.
     std::optional<std::uint16_t> rtp_port_;
+    /// @brief The listener of the control connections.
     socket_t listener_ = INVALID_SOCKET;
+    /// @brief The port of the listener.
     std::uint16_t port_ = 0;
+    /// @brief The port the client asked the frames on.
     std::atomic<std::uint16_t> client_port_{0};
+    /// @brief How many frames each tick sends.
     std::atomic<unsigned> burst_{1};
+    /// @brief How many frames were sent.
     std::atomic<unsigned> frames_sent_{0};
+    /// @brief Whether SETUP goes unanswered.
     std::atomic<bool> mute_setup_{false};
+    /// @brief Whether the session header leaves the timeout out.
     std::atomic<bool> omit_session_timeout_{false};
+    /// @brief The timeout the session header states.
     std::atomic<unsigned> session_timeout_{30};
+    /// @brief Whether the reports end with a goodbye.
     std::atomic<bool> goodbye_{false};
+    /// @brief Whether SETUP is refused.
     std::atomic<bool> busy_{false};
+    /// @brief Whether the reports say the tuner has a lock.
     std::atomic<bool> locked_{true};
+    /// @brief Whether a client is playing.
     std::atomic<bool> playing_{false};
+    /// @brief Guards the requests and their instants.
     std::mutex mutex_;
+    /// @brief The first line of each request.
     std::vector<std::string> requests_;
+    /// @brief When each request was read.
     std::vector<std::chrono::steady_clock::time_point> arrivals_;
+    /// @brief The thread that serves the controls.
     std::jthread control_;
+    /// @brief The thread that sends the frames.
     std::jthread video_;
 };
 

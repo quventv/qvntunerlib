@@ -6,11 +6,17 @@ namespace qvn::application::teletext {
 
 namespace {
 
+/// @brief The column where the text of a header starts, after the page address the header packet holds.
 constexpr std::size_t header_text_column = 8;
+/// @brief The code of a space.
 constexpr std::uint8_t space_code = 0x20;
+/// @brief The code that a packet X/26 sends for the at sign.
 constexpr std::uint8_t at_sign_code = 0x2A;
+/// @brief The bit of a code that makes it a mosaic in the mosaic set.
 constexpr std::uint8_t mosaic_bit = 0x20;
+/// @brief The bytes of a triplet.
 constexpr std::size_t triplet_bytes = 3;
+/// @brief The index of the last row of a page.
 constexpr std::size_t last_row = TeletextPage::rows - 1;
 
 /// @brief The spacing attributes of EN 300 706 table 26, each with the code it is sent as.
@@ -60,18 +66,32 @@ constexpr std::uint8_t start_box_code = static_cast<std::uint8_t>(SpacingAttribu
 constexpr std::uint8_t mosaic_colour_base = static_cast<std::uint8_t>(SpacingAttribute::mosaic_black);
 
 /// @brief Names the family of characters a colour attribute selects.
-enum class CharacterFamily { alphanumeric, mosaic };
+enum class CharacterFamily {
+    /// @brief Letters, digits and punctuation.
+    alphanumeric,
+    /// @brief Block mosaics.
+    mosaic,
+};
 
 /// @brief The attributes in force at one position of a row.
 struct Attributes {
+    /// @brief The colour of the characters.
     TeletextColour foreground = TeletextColour::white;
+    /// @brief The colour behind them.
     TeletextColour background = TeletextColour::black;
+    /// @brief Whether codes with the mosaic bit show block mosaics.
     bool mosaic = false;
+    /// @brief Whether block mosaics are drawn apart.
     bool separated = false;
+    /// @brief Whether the cells flash.
     bool flash = false;
+    /// @brief Whether the cells belong to a box.
     bool boxed = false;
+    /// @brief Whether the cells are concealed until revealed.
     bool concealed = false;
+    /// @brief Whether a control shows the last mosaic.
     bool hold = false;
+    /// @brief Whether the cells are double height.
     bool double_height = false;
 };
 
@@ -79,6 +99,10 @@ struct Attributes {
 /// @details An attribute is set-at, which takes effect on its own cell, or set-after, which takes effect from the next one.
 class RowDecoder final {
 public:
+    /// @brief Makes the decoder of one row.
+    /// @param sets The code tables.
+    /// @param option The national option sub-set of the Latin G0 set.
+    /// @param stats Counts what the decoder cannot use.
     RowDecoder(const CharacterSets& sets, NationalOption option, TeletextRenderStats& stats) noexcept
         : sets_(sets), option_(option), stats_(stats)
     {
@@ -111,6 +135,8 @@ public:
 
 private:
     /// @brief Gives the character of a code that is not a control.
+    /// @param code The code.
+    /// @param cell Receives the character.
     void show_character(std::uint8_t code, TeletextCell& cell)
     {
         if (current_.mosaic && (code & mosaic_bit) != 0) {
@@ -125,6 +151,7 @@ private:
     }
 
     /// @brief Gives what a control shows: a space, or the held mosaic when hold mosaics is in force in mosaics mode.
+    /// @param cell Receives the character.
     void show_control(TeletextCell& cell) const
     {
         if (current_.hold && current_.mosaic && held_ != space_code) {
@@ -135,6 +162,7 @@ private:
     }
 
     /// @brief Carries out a spacing attribute: set-at on both states, set-after on the state of the next cell.
+    /// @param attribute The attribute.
     void control(SpacingAttribute attribute)
     {
         switch (attribute) {
@@ -178,6 +206,8 @@ private:
     }
 
     /// @brief Sets the colour a colour attribute names, from the next cell on, and the family of characters it selects.
+    /// @param colour The colour number.
+    /// @param family The family of characters.
     void set_colour(std::uint8_t colour, CharacterFamily family)
     {
         after_.mosaic = family == CharacterFamily::mosaic;
@@ -185,28 +215,47 @@ private:
         after_.concealed = false;
     }
 
+    /// @brief The code tables.
     const CharacterSets& sets_;
+    /// @brief The national option sub-set.
     NationalOption option_;
+    /// @brief Counts what the decoder cannot use.
     TeletextRenderStats& stats_;
+    /// @brief The attributes in force at the cell being read.
     Attributes current_;
+    /// @brief The attributes in force from the next cell.
     Attributes after_;
+    /// @brief The last mosaic shown, which hold mosaics repeats.
     std::uint8_t held_ = space_code;
+    /// @brief Whether the last mosaic was drawn apart.
     bool held_separated_ = false;
+    /// @brief The code before the one being read.
     std::uint8_t previous_ = space_code;
 };
 
 /// @brief Says whether an X/26 triplet carries on or ends the enhancement data.
-enum class EnhancementFlow { continues, ends };
+enum class EnhancementFlow {
+    /// @brief More triplets follow.
+    continues,
+    /// @brief The data ends here.
+    ends,
+};
 
 /// @brief The modes and addresses of a triplet of packet X/26 (EN 300 706 clause 12.3) that this decoder acts on.
 struct Triplet {
-    /// @brief The first address that names a row group and not a column.
+    /// @brief The bits of the address.
     static constexpr unsigned address_width = 6;
+    /// @brief The bits of the mode.
     static constexpr unsigned mode_width = 5;
+    /// @brief The bits of the data.
     static constexpr unsigned data_width = 7;
+    /// @brief The mask of the address.
     static constexpr unsigned address_mask = (1U << address_width) - 1U;
+    /// @brief The mask of the mode.
     static constexpr unsigned mode_mask = (1U << mode_width) - 1U;
+    /// @brief The mask of the data.
     static constexpr unsigned data_mask = (1U << data_width) - 1U;
+    /// @brief The first address that names a row group and not a column.
     static constexpr unsigned first_row_address = 40;
     /// @brief The address that belongs to no row or column, used with the modes below.
     static constexpr unsigned no_address = 63;
@@ -221,14 +270,22 @@ struct Triplet {
     /// @brief The first of the modes that put a character of the G0 set with a mark; the low four bits name the mark.
     static constexpr unsigned first_g0_with_mark = 0x10;
 
+    /// @brief The address: a column from 0 to 39, or a row group from 40 on.
     unsigned address;
+    /// @brief The mode.
     unsigned mode;
+    /// @brief The data.
     std::uint8_t data;
 };
 
 /// @brief Applies the triplets of packets X/26 to a page, following the active position they move.
 class EnhancementWriter final {
 public:
+    /// @brief Makes the writer of the enhancements of a page.
+    /// @param sets The code tables.
+    /// @param designation The sets the page designates.
+    /// @param page The page, which receives the characters.
+    /// @param stats Counts what the writer cannot use.
     EnhancementWriter(const CharacterSets& sets, const SetDesignation& designation, TeletextPage& page, TeletextRenderStats& stats) noexcept
         : sets_(sets), designation_(designation), page_(page), stats_(stats)
     {
@@ -248,6 +305,8 @@ public:
 
 private:
     /// @brief Carries out a row group triplet: a new active row, a return to the origin, or the end of the data.
+    /// @param triplet The triplet.
+    /// @return Whether the data goes on.
     [[nodiscard]] EnhancementFlow command(const Triplet& triplet)
     {
         if (triplet.mode == Triplet::termination && triplet.address == Triplet::no_address) { return EnhancementFlow::ends; }
@@ -263,6 +322,7 @@ private:
     }
 
     /// @brief Puts the character a column group triplet names at its column, which becomes the active position.
+    /// @param triplet The triplet.
     void place(const Triplet& triplet)
     {
         char32_t character = 0;
@@ -286,11 +346,17 @@ private:
         }
     }
 
+    /// @brief The code tables.
     const CharacterSets& sets_;
+    /// @brief The sets the page designates.
     const SetDesignation& designation_;
+    /// @brief The page that receives the characters.
     TeletextPage& page_;
+    /// @brief Counts what the writer cannot use.
     TeletextRenderStats& stats_;
+    /// @brief The row of the active position.
     std::size_t row_ = 0;
+    /// @brief The column of the active position.
     std::size_t column_ = 0;
 };
 

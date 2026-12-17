@@ -1,7 +1,7 @@
+#include <string>
+
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/tsduck/tsduck_decoding.hpp"
-
-#include <string>
 
 #include <catch2/catch_test_macros.hpp>
 

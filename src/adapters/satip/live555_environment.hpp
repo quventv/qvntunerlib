@@ -11,11 +11,14 @@ namespace qvn::adapters {
 
 /// @brief Retains the scheduler and usage environment of one LIVE555 thread.
 class Live555Environment final {
+    /// @brief Gives the environment back to LIVE555, which allocated it.
     struct Reclaim {
         void operator()(UsageEnvironment* value) const noexcept { value->reclaim(); }
     };
 
 public:
+    /// @brief Makes the scheduler and the environment of the calling thread.
+    /// @exception std::runtime_error LIVE555 gave no scheduler or no environment.
     Live555Environment() : scheduler_(BasicTaskScheduler::createNew())
     {
         if (!scheduler_) { throw std::runtime_error("LIVE555 scheduler unavailable"); }
@@ -36,6 +39,8 @@ private:
 /// @brief Closes a LIVE555 medium with its own allocator.
 template<std::derived_from<Medium> T>
 struct MediumCloser {
+    /// @brief Closes a medium.
+    /// @param value The medium, which LIVE555 allocated.
     void operator()(T* value) const noexcept { Medium::close(value); }
 };
 

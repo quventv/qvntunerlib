@@ -96,7 +96,14 @@ private:
     };
 
     /// @brief Names how a wait ended.
-    enum class Waited { elapsed, stopped, revoked };
+    enum class Waited {
+        /// @brief The whole time passed.
+        elapsed,
+        /// @brief The request to stop came first.
+        stopped,
+        /// @brief The lease was revoked first.
+        revoked,
+    };
 
     /// @brief Counts the carriers given up, by cause; guarded by the mutex.
     struct GivenUp {
@@ -155,10 +162,11 @@ private:
     Diagnostics& diagnostics_;
     const SteadyClock& clock_;
     Timing timing_;
+    /// @brief Guards the status and the counts of the carriers given up.
     mutable std::mutex mutex_;
     GuideRefreshStatus status_;
     GivenUp given_up_;
-    // Last member: destroyed and joined before the rest.
+    /// @brief The thread of the running refresh; the last member, so that it is joined before the rest is destroyed.
     std::jthread worker_;
 };
 

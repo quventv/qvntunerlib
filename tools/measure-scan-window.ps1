@@ -28,6 +28,18 @@ The log file to write, or to read when -Executable is omitted. Defaults to a fil
 .PARAMETER Window
 The gathering window in milliseconds the build under test uses; 4000 in 1.1.0. Only the report depends on it.
 
+.PARAMETER Port
+The port the host serves its streams on.
+
+.PARAMETER ApiPort
+The port the host serves its interface on.
+
+.PARAMETER ScanLimitSeconds
+How long the scan has to end.
+
+.OUTPUTS
+A report of the gathering of the carriers, with its percentiles; nothing is returned.
+
 .EXAMPLE
 ./tools/measure-scan-window.ps1 -Executable ./build/qvntuner.exe -Device "Quven tuner" -Plan europe
 #>
@@ -50,6 +62,19 @@ $ErrorActionPreference = 'Stop'
 $line = [regex]'A carrier scan ended by (?<end>\w+) after (?<elapsed>\d+) ms: (?<services>\d+) services, (?<mapped>\d+) with a programme map; the first at (?<first>-?\d+) ms, the last change at (?<last>-?\d+) ms; (?<bytes>\d+) bytes\.'
 
 function Get-Percentile {
+    <#
+    .SYNOPSIS
+    Picks a percentile of a series by the nearest rank.
+
+    .PARAMETER Values
+    The series.
+
+    .PARAMETER Fraction
+    The fraction of the series, from 0 to 1.
+
+    .OUTPUTS
+    The value at the rank, or nothing for an empty series.
+    #>
     param([double[]]$Values, [double]$Fraction)
     if ($Values.Count -eq 0) { return $null }
     $sorted = $Values | Sort-Object
@@ -57,6 +82,37 @@ function Get-Percentile {
 }
 
 function Invoke-Scan {
+    <#
+    .SYNOPSIS
+    Starts the host, runs one scan and stops the host.
+
+    .PARAMETER Executable
+    The path of the qvntuner executable.
+
+    .PARAMETER Device
+    The device name.
+
+    .PARAMETER Plan
+    The scan plan; empty for the plan of the device.
+
+    .PARAMETER Token
+    The bearer token of the host.
+
+    .PARAMETER Log
+    The file the host writes its log to.
+
+    .PARAMETER Port
+    The port of the streams.
+
+    .PARAMETER ApiPort
+    The port of the interface.
+
+    .PARAMETER LimitSeconds
+    How long the scan has to end.
+
+    .OUTPUTS
+    An object with the seconds, the outcome, the services and the carriers of the scan.
+    #>
     param([string]$Executable, [string]$Device, [string]$Plan, [string]$Token, [string]$Log, [int]$Port, [int]$ApiPort, [int]$LimitSeconds)
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ("qvn-scan-window-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $scratch | Out-Null

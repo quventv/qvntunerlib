@@ -65,6 +65,7 @@ public:
     [[nodiscard]] bool read(std::span<const std::uint8_t> section, ProgrammeMap& into) const;
 
 private:
+    /// @brief Takes the lines of the reader.
     std::shared_ptr<Diagnostics> diagnostics_;
 };
 
@@ -90,11 +91,17 @@ public:
     void write(std::uint16_t pid, std::uint16_t program, std::vector<std::uint8_t>& out);
 
 private:
+    /// @brief Takes the lines of the writer.
     std::shared_ptr<Diagnostics> diagnostics_;
+    /// @brief The body being composed.
     std::vector<std::uint8_t> body_;
+    /// @brief The body of the map last composed that differs from the one before.
     std::vector<std::uint8_t> last_body_;
+    /// @brief The section being written, which is kept to reuse its storage.
     std::vector<std::uint8_t> payload_;
+    /// @brief The version of the section.
     std::uint8_t version_ = 0;
+    /// @brief The continuity counter of the packets written.
     std::uint8_t counter_ = 0;
 };
 

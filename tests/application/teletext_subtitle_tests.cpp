@@ -1,8 +1,10 @@
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-#include <string>
-#include <utility>
-#include <vector>
 
 #include "application/teletext/subtitle_extractor.hpp"
 #include "application/teletext/utf8_writer.hpp"
@@ -15,20 +17,28 @@ using qvn::testing::subtitle_page;
 
 namespace {
 
+/// @brief Keeps the cues an extractor hands over.
 class Cues final : public TeletextCueSink {
 public:
+    /// @brief Keeps a cue.
+    /// @param found The cue.
     void cue(const TeletextCue& found) override { cues.push_back(found); }
 
+    /// @brief The cues, in order.
     std::vector<TeletextCue> cues;
 };
 
+/// @brief Holds an extractor of the page 0x88 of the magazine 8 with its sink and counts.
 struct Rig {
     Rig() = default;
     Rig(const Rig&) = delete;
     Rig& operator=(const Rig&) = delete;
 
+    /// @brief Takes the cues.
     Cues sink;
+    /// @brief The counts of the extractor.
     TeletextCueStats stats;
+    /// @brief The extractor under test.
     TeletextSubtitleExtractor extractor{8, 0x88, sink, stats};
 };
 

@@ -25,9 +25,13 @@ public:
     [[nodiscard]] const application::ReceptionParts& parts() const noexcept { return parts_; }
 
 private:
+    /// @brief The observer that takes every instant.
     application::IgnoredTime time_;
+    /// @brief The clock of the system.
     application::SystemWallClock clock_;
+    /// @brief The diagnostics nobody takes.
     application::SilentDiagnostics diagnostics_;
+    /// @brief The parts.
     application::ReceptionParts parts_;
 };
 

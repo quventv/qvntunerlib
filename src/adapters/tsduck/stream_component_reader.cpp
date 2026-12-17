@@ -18,6 +18,7 @@ namespace {
 using domain::AudioCodec;
 using domain::VideoCodec;
 
+/// @brief The tags of the descriptors a stream is read from, in ISO/IEC 13818-1 and ETSI EN 300 468.
 constexpr std::uint8_t language_tag = 0x0A;
 constexpr std::uint8_t access_tag = 0x09;
 constexpr std::uint8_t vbi_teletext_tag = 0x46;
@@ -29,6 +30,7 @@ constexpr std::uint8_t eac3_tag = 0x7A;
 constexpr std::uint8_t aac_tag = 0x7C;
 constexpr std::uint8_t extension_tag = 0x7F;
 constexpr std::uint8_t ac4_extension = 0x15;
+/// @brief The bytes of an entry of a language, subtitling or teletext descriptor, and the least of a conditional access one.
 constexpr std::size_t language_entry = 4;
 constexpr std::size_t subtitling_entry = 8;
 constexpr std::size_t teletext_entry = 5;
@@ -66,6 +68,7 @@ class LanguageReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return language_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         for (; body.size() >= language_entry; body = body.subspan(language_entry)) {
@@ -75,6 +78,9 @@ public:
     }
 
 private:
+    /// @brief Gets what a sound is for.
+    /// @param type The audio type of the language descriptor.
+    /// @return The purpose; unspecified for a type outside the table.
     [[nodiscard]] static domain::AudioPurpose purpose_of(std::uint8_t type) noexcept
     {
         constexpr std::array purposes{domain::AudioPurpose::unspecified, domain::AudioPurpose::clean_effects,
@@ -88,6 +94,7 @@ class SubtitlingReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return subtitling_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         for (; body.size() >= subtitling_entry; body = body.subspan(subtitling_entry)) {
@@ -110,6 +117,7 @@ public:
 
     [[nodiscard]] std::uint8_t tag() const noexcept override { return tag_; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         for (; body.size() >= teletext_entry; body = body.subspan(teletext_entry)) {
@@ -124,6 +132,9 @@ public:
     }
 
 private:
+    /// @brief Gets what a teletext page carries.
+    /// @param type The teletext type, from 1.
+    /// @return The purpose, or nothing for a reserved type.
     [[nodiscard]] static std::optional<domain::TeletextPurpose> purpose_of(std::uint8_t type) noexcept
     {
         // Type zero is reserved, so the table starts at one.
@@ -140,6 +151,7 @@ class AccessReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return access_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         if (body.size() >= access_minimum) { facts.conditional_access = true; }
@@ -157,6 +169,7 @@ public:
 
     [[nodiscard]] std::uint8_t tag() const noexcept override { return tag_; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t>, StreamFacts& facts) const override { facts.audio = codec_; }
 
 private:
@@ -169,12 +182,14 @@ class ExtensionReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return extension_tag; }
 
+    /// @inheritdoc
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         if (!body.empty() && body.front() == ac4_extension) { facts.audio = AudioCodec::ac4; }
     }
 };
 
+/// @brief The components of a stream.
 using Components = std::vector<std::shared_ptr<const domain::ServiceComponent>>;
 
 /// @brief Makes the components of one stream, which is every stream of a table of types or of descriptors.
@@ -208,6 +223,8 @@ public:
     }
 
 private:
+    /// @brief Adds the components of a sound, one for each language it declares.
+    /// @param codec The coding.
     void audio(AudioCodec codec) const
     {
         if (facts_.languages.empty()) {
@@ -223,6 +240,7 @@ private:
     const StreamEntry& stream_;
     const StreamFacts& facts_;
 };
+
 } // namespace
 
 DescriptorSplit split_descriptors(std::span<const std::uint8_t> loop)
@@ -262,6 +280,7 @@ private:
     DescriptorTable<StreamDescriptorReader> table_{std::vector<const StreamDescriptorReader*>{
         &language_, &subtitling_, &teletext_, &vbi_teletext_, &access_, &ac3_, &eac3_, &aac_, &dts_, &extension_}};
 };
+
 StreamComponentReader::StreamComponentReader() : table_(std::make_unique<Table>()) {}
 
 StreamComponentReader::~StreamComponentReader() = default;
@@ -290,6 +309,7 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
     }
     return reading;
 }
+
 bool StreamComponentReader::announces_conditional_access(std::span<const DescriptorView> descriptors) const
 {
     return facts_of(descriptors).conditional_access;

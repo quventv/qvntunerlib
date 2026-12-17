@@ -1,3 +1,13 @@
+<#
+.SYNOPSIS
+Proves that the safe test runner passes its filter and leaves the multicast cases out.
+.PARAMETER Runner
+The script of the runner.
+.PARAMETER Recorder
+A program that records the arguments it is given, in place of ctest.
+.PARAMETER Work
+A folder where the record is written.
+#>
 param([Parameter(Mandatory)] [string] $Runner, [Parameter(Mandatory)] [string] $Recorder, [Parameter(Mandatory)] [string] $Work)
 $ErrorActionPreference = 'Stop'
 # The runner passes its filter and always leaves multicast out.

@@ -2,6 +2,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/logger.h>
@@ -20,23 +21,35 @@ namespace {
 /// @brief Counts the failures it is told of.
 class Failures final : public application::LogFailureReporter {
 public:
+    /// @inheritdoc
     void record() noexcept override { ++count; }
+    /// @brief How many failures were told.
     unsigned count = 0;
 };
 
 /// @brief Wires a logger to a text stream, so a case reads what was written.
 struct Written {
+    /// @brief Wires the logger.
     Written() : sink(std::make_shared<spdlog::sinks::ostream_sink_mt>(output)), logger(std::make_shared<spdlog::logger>("fixture", sink))
     {
         logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%l|%v", spdlog::pattern_time_type::local, "\n"));
         logger->set_level(spdlog::level::trace);
     }
 
+    /// @brief What the logger wrote.
     std::ostringstream output;
+    /// @brief The sink over the stream.
     std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink;
+    /// @brief The logger.
     std::shared_ptr<spdlog::logger> logger;
 };
 
+/// @brief Writes the line a diagnostic is expected to write.
+/// @param level The level.
+/// @param backend The name of the backend.
+/// @param outcome What happened.
+/// @param detail What the receiver said, if anything.
+/// @return The line, with its end.
 std::string line(std::string_view level, std::string_view backend, std::string_view outcome, std::string_view detail = {})
 {
     const auto said = detail.empty() ? std::string(outcome) : std::string(outcome) + ": " + std::string(detail);
@@ -78,6 +91,7 @@ TEST_CASE("Each reason of failure is a condition of its own", "[host][diagnostic
     CHECK(written.output.str().contains(application::code_of(application::TunerError::gone)));
     CHECK_FALSE(written.output.str().contains("reception.stream"));
 }
+
 TEST_CASE("A failure carries what the receiver said about it after its code", "[host][diagnostics]")
 {
     const Written written;

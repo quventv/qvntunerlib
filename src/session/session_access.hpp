@@ -99,14 +99,24 @@ public:
         [[nodiscard]] std::expected<void, Error> operator()() const;
 
     private:
+        /// @brief The session that holds the recording, held weakly.
         std::weak_ptr<Session::State> session_;
+        /// @brief The identifier of the lease.
         std::string id_;
     };
 
 private:
     /// @brief Registers a stream with the session and gives it the components its channel lists.
+    /// @param session The session that opened it.
+    /// @param opened The stream.
+    /// @param known The streams the line-up describes for the channel.
+    /// @return The public stream.
     [[nodiscard]] ChannelStream wrap(const Session& session, std::unique_ptr<qvn::application::ChannelStream> opened, std::vector<Stream> known) const;
     /// @brief Makes the state of a session once the plan is chosen and the dependencies are known to be whole.
+    /// @param dependencies What the session is made from.
+    /// @param options The options of the session.
+    /// @param plan The plan a scan asks when none is named.
+    /// @return The session, or `Error::backend_unavailable` for a backend with no tuner.
     [[nodiscard]] std::expected<Session, Error> compose(qvn::session::SessionDependencies dependencies, const Options& options,
         std::shared_ptr<const qvn::application::CarrierPlan> plan) const;
 };

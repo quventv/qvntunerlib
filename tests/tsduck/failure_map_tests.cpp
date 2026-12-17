@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
+#include <spdlog/common.h>
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/native_diagnostic_text.hpp"
@@ -60,8 +61,11 @@ TEST_CASE("Only a device that is not found has left; whatever else is not found 
 
 TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand for", "[tsduck][failure]")
 {
+    /// @brief A text TSDuck writes and the failure it stands for.
     struct Written {
+        /// @brief The text.
         std::string_view text;
+        /// @brief The failure.
         TunerError error;
     };
     // Texts of the pinned TSDuck.
@@ -103,8 +107,11 @@ TEST_CASE("The text of a stream failure names its failure with or without what t
 
 TEST_CASE("A stream failure worded with a detail is logged at the level of its cause", "[tsduck][failure][diagnostic]")
 {
+    /// @brief A failure and the level it is logged at.
     struct Ended {
+        /// @brief The failure.
         TunerError reason;
+        /// @brief The level.
         spdlog::level::level_enum level;
     };
     constexpr std::array ended{

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -38,10 +39,15 @@ public:
     [[nodiscard]] bool closed() const noexcept;
 
 private:
+    /// @brief Guards the slot and the flag.
     mutable std::mutex mutex_;
+    /// @brief Signalled when an event is in the slot.
     std::condition_variable ready_;
+    /// @brief Signalled when the slot is free.
     std::condition_variable space_;
+    /// @brief The event handed over and not yet taken.
     std::optional<qvntuner::Event> slot_;
+    /// @brief Whether the handoff was closed.
     bool closed_ = false;
 };
 
@@ -85,11 +91,17 @@ private:
     /// @brief Holds one of the places for streams and gives it back when it goes out of scope or when it is told to.
     class StreamSlot final {
     public:
+        /// @brief Holds a place already counted.
+        /// @param open The count of the places held.
         explicit StreamSlot(std::atomic<unsigned>& open) noexcept : open_(&open) {}
+
+        /// @brief Takes the place of another slot.
+        /// @param other The slot, which holds none afterwards.
         StreamSlot(StreamSlot&& other) noexcept : open_(std::exchange(other.open_, nullptr)) {}
         StreamSlot(const StreamSlot&) = delete;
         StreamSlot& operator=(const StreamSlot&) = delete;
         StreamSlot& operator=(StreamSlot&&) = delete;
+        /// @brief Gives the place back.
         ~StreamSlot() { release(); }
 
         /// @brief Gives the place back; a second call does nothing.
@@ -99,28 +111,49 @@ private:
         }
 
     private:
+        /// @brief The count of the places held, or null once given back.
         std::atomic<unsigned>* open_;
     };
 
     /// @brief A place for a stream and the handoff that serves it.
     struct Reservation {
+        /// @brief Hands the events to the request.
         std::shared_ptr<EventHandoff> handoff;
+        /// @brief The place the stream holds.
         StreamSlot slot;
     };
 
+    /// @brief Serves a request for the events.
+    /// @param request The request.
+    /// @param response The answer.
+    /// @param token The secret the route asks for.
     void serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token);
+
     /// @brief Takes one of the places for streams and records the handoff, or writes the refusal.
+    /// @param response The answer, which takes the refusal.
+    /// @return The reservation, or nothing when none was made.
     [[nodiscard]] std::optional<Reservation> reserve(httplib::Response& response);
     /// @brief Gives the response the chunked content that writes the frames of one stream.
+    /// @param response The answer.
+    /// @param reservation The place and the handoff of the stream.
+    /// @param subscription The subscription of the stream, which the end of the stream cancels.
     void stream(httplib::Response& response, Reservation reservation, std::shared_ptr<application::Subscribed> subscription);
 
+    /// @brief The bus of the events of the session.
     session::SessionEventBus& bus_;
+    /// @brief Takes the lines of the route.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The most streams served at once.
     unsigned most_;
+    /// @brief The silence after which a comment line is written.
     std::chrono::milliseconds keep_alive_;
+    /// @brief The places held by the streams.
     std::atomic<unsigned> open_{0};
+    /// @brief Guards the streams and the flag.
     std::mutex streams_mutex_;
+    /// @brief The handoffs of the streams open.
     std::vector<std::weak_ptr<EventHandoff>> streams_;
+    /// @brief Whether the group was closed.
     bool closed_ = false;
 };
 

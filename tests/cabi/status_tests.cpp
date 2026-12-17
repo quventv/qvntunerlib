@@ -14,11 +14,15 @@ using qvntuner::Error;
 
 namespace {
 
+/// @brief An error and the status that stands for it.
 struct Pair {
+    /// @brief The error of the C++ interface.
     Error error;
+    /// @brief The status of the C interface.
     qvn_status status;
 };
 
+/// @brief Every error with its status, in the order of the errors.
 constexpr std::array<Pair, 41> table{{
     {Error::invalid_option, QVN_STATUS_INVALID_OPTION},
     {Error::unknown_backend, QVN_STATUS_UNKNOWN_BACKEND},
@@ -63,6 +67,8 @@ constexpr std::array<Pair, 41> table{{
     {Error::no_service_table, QVN_STATUS_NO_SERVICE_TABLE},
 }};
 
+/// @brief Counts the errors of the C++ interface.
+/// @return The count.
 std::size_t errors_of_the_interface()
 {
     std::size_t count = 0;

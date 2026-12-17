@@ -14,6 +14,10 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief Reads a whole decimal number.
+/// @tparam Integer The type of the result.
+/// @param text The text.
+/// @return The number, or `range` when it does not fit and `syntax` for any other text.
 template <std::integral Integer>
 std::expected<Integer, CarrierError> integer(std::string_view text)
 {
@@ -24,6 +28,9 @@ std::expected<Integer, CarrierError> integer(std::string_view text)
     return *parsed;
 }
 
+/// @brief Reads a carrier frequency in hertz.
+/// @param text The text.
+/// @return The frequency, or `range` for one outside what a carrier takes.
 std::expected<domain::Frequency, CarrierError> frequency(std::string_view text)
 {
     const auto hertz = integer<std::uint64_t>(text);
@@ -33,6 +40,9 @@ std::expected<domain::Frequency, CarrierError> frequency(std::string_view text)
     return *found;
 }
 
+/// @brief Reads a symbol rate in symbols per second.
+/// @param text The text.
+/// @return The rate, or `range` for zero.
 std::expected<std::uint32_t, CarrierError> symbol_rate(std::string_view text)
 {
     const auto rate = integer<std::uint32_t>(text);
@@ -41,6 +51,9 @@ std::expected<std::uint32_t, CarrierError> symbol_rate(std::string_view text)
     return *rate;
 }
 
+/// @brief Reads a polarisation letter, in either case.
+/// @param text The text.
+/// @return The polarisation, or `syntax` for any other text.
 std::expected<domain::Polarisation, CarrierError> polarisation(std::string_view text)
 {
     constexpr std::array choices{
@@ -66,14 +79,17 @@ public:
         domain::Frequency carrier, std::span<const std::string_view> fields) const = 0;
 };
 
-/// The channel width a terrestrial carrier takes when the text names none.
+/// @brief The channel width a terrestrial carrier takes when the text names none.
 constexpr std::uint32_t default_bandwidth_hertz = 8'000'000;
-/// The most bytes of a carrier text.
+/// @brief The most bytes of a carrier text.
 constexpr std::size_t longest_text = 128;
-/// The most fields of a carrier text: the kind, the frequency and up to three more.
+/// @brief The most fields of a carrier text: the kind, the frequency and up to three more.
 constexpr std::size_t most_fields = 5;
 
 /// @brief Tells whether a terrestrial width exists in a generation.
+/// @param hertz The width.
+/// @param second Whether the generation is the second.
+/// @return True when the generation has the width.
 bool bandwidth_supported(std::uint32_t hertz, bool second)
 {
     constexpr std::array first_generation{5'000'000u, 6'000'000u, 7'000'000u, 8'000'000u};

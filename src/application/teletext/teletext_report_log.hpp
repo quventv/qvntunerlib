@@ -20,6 +20,7 @@ public:
     }
 
 private:
+    /// @brief Takes the lines.
     Diagnostics& diagnostics_;
 };
 

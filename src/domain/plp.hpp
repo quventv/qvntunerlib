@@ -33,11 +33,15 @@ public:
     [[nodiscard]] constexpr std::uint8_t value() const noexcept { return value_; }
 
     /// @brief Orders two identifiers by their number.
+    /// @return The ordering.
     [[nodiscard]] friend constexpr auto operator<=>(Plp, Plp) noexcept = default;
 
 private:
+    /// @brief Holds an identifier already checked.
+    /// @param value The identifier.
     constexpr explicit Plp(std::uint8_t value) noexcept : value_(value) {}
 
+    /// @brief The identifier.
     std::uint8_t value_;
 };
 

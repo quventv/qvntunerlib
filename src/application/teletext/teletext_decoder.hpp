@@ -59,18 +59,30 @@ public:
     [[nodiscard]] TeletextDecoderStats stats() const;
 
 private:
+    /// @brief Writes a warning when the rejections pass a step, and one when the PID carries scrambled packets; the lock is held.
     void watch_counters();
 
+    /// @brief Guards the whole decoder, so that one thread feeds while others read the counts.
     mutable std::mutex mutex_;
+    /// @brief What the reading counted.
     TeletextReadStats read_;
+    /// @brief What the assembly counted.
     TeletextAssemblyStats assembly_;
+    /// @brief What the rendering counted.
     TeletextRenderStats rendering_;
+    /// @brief Takes the lines.
     Diagnostics& diagnostics_;
+    /// @brief The pages.
     TeletextPageCache cache_;
+    /// @brief Puts the packets back into pages.
     TeletextPageAssembler assembler_;
+    /// @brief Reads the packets out of the PES packets.
     TeletextPesReader reader_;
+    /// @brief Cuts the stream into transport packets.
     TransportAligner aligner_;
+    /// @brief The steps of rejections already warned about.
     std::uint64_t rejections_warned_ = 0;
+    /// @brief Whether the scrambling was already warned about.
     bool scrambling_warned_ = false;
 };
 

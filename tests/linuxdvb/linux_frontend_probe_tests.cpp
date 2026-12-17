@@ -1,10 +1,15 @@
 #include <algorithm>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/linuxdvb/linux_frontend_probe.hpp"
@@ -24,8 +29,10 @@ using application::TunerError;
 
 namespace {
 
+/// @brief The diagnostics of the probes that need none.
 qvn::testing::RecordingDiagnostics quiet;
 
+/// @brief The capability bits of a second generation terrestrial frontend.
 constexpr std::uint32_t t2_caps = 0x400 | 0x800 | 0x2000 | 0x8000 | 0x200 | 0x4000000;
 
 /// @brief What a scripted frontend answers, and how many times it was asked.
@@ -34,29 +41,47 @@ struct Script {
     std::expected<std::vector<std::uint32_t>, FrontendFault> systems = std::vector<std::uint32_t>{3, 16};
     std::expected<StatisticsOffer, FrontendFault> statistics =
         StatisticsOffer{StatisticScale::decibel, StatisticScale::relative, StatisticScale::counter};
+    /// @brief The fault opening gives, or nothing to open.
     std::optional<FrontendFault> open_fault;
+    /// @brief How many times a frontend was opened.
     int opened = 0;
+    /// @brief How many times the description was read.
     int info_reads = 0;
+    /// @brief How many times the systems were read.
     int system_reads = 0;
+    /// @brief How many times the statistics were read.
     int statistics_reads = 0;
+    /// @brief How many sessions were closed.
     int closed = 0;
 };
 
+/// @brief A session that answers from a script and counts its closing.
 class ScriptedSession final : public FrontendSession {
 public:
+    /// @brief Takes the script.
+    /// @param script The script.
     explicit ScriptedSession(Script& script) : script_(script) {}
+    /// @brief Counts the closing.
     ~ScriptedSession() override { ++script_.closed; }
+    /// @inheritdoc
     std::expected<FrontendInfo, FrontendFault> info() override { ++script_.info_reads; return script_.info; }
+    /// @inheritdoc
     std::expected<std::vector<std::uint32_t>, FrontendFault> delivery_systems() override { ++script_.system_reads; return script_.systems; }
+    /// @inheritdoc
     std::expected<StatisticsOffer, FrontendFault> statistics() override { ++script_.statistics_reads; return script_.statistics; }
 
 private:
+    /// @brief The script.
     Script& script_;
 };
 
+/// @brief An opener that gives sessions over a script and remembers what it was asked.
 class ScriptedOpener final : public FrontendOpener {
 public:
+    /// @brief Takes the script.
+    /// @param script The script.
     explicit ScriptedOpener(Script& script) : script_(script) {}
+    /// @inheritdoc
     std::expected<std::unique_ptr<FrontendSession>, FrontendFault> open(std::size_t adapter, std::size_t frontend) const override
     {
         ++script_.opened;
@@ -65,18 +90,28 @@ public:
         if (script_.open_fault) { return std::unexpected(*script_.open_fault); }
         return std::make_unique<ScriptedSession>(script_);
     }
+    /// @brief The adapter of the last request.
     mutable std::size_t last_adapter = 99;
+    /// @brief The frontend of the last request.
     mutable std::size_t last_frontend = 99;
 
 private:
+    /// @brief The script.
     Script& script_;
 };
 
+/// @brief Makes a device that stands for a frontend.
+/// @param name The device name.
+/// @return The device.
 TunerDevice device(std::string name = "/dev/dvb/adapter2/frontend1")
 {
     return TunerDevice{.name = std::move(name), .detail = "", .systems = {"DVB-T"}, .vendor_id = 0x2040, .product_id = 0x8268};
 }
 
+/// @brief Finds a system in a passport and fails the case when it is absent.
+/// @param passport The passport.
+/// @param system The system.
+/// @return The entry of the system.
 const application::ReceptionSystem& system_named(const application::DevicePassport& passport, DeliverySystem system)
 {
     const auto found = std::ranges::find(passport.systems, system, &application::ReceptionSystem::system);
@@ -211,6 +246,7 @@ TEST_CASE("A DVB-S2 frontend without the second generation bit lists the classic
     REQUIRE(passport);
     CHECK(system_named(*passport, DeliverySystem::dvb_s2).modulations == std::vector<Modulation>{Modulation::qpsk});
 }
+
 TEST_CASE("Vestigial sideband modulations belong to ATSC alone", "[linuxdvb][probe]")
 {
     Script script;
@@ -316,9 +352,13 @@ TEST_CASE("A step that fails is recorded with its failure and the others still r
 
 TEST_CASE("Each fault of a step has its own result and code", "[linuxdvb][probe]")
 {
+    /// @brief A fault and what a step makes of it.
     struct Case {
+        /// @brief The fault.
         FrontendFault fault;
+        /// @brief The result of the step.
         ProbeResult result;
+        /// @brief The failure of the step, if any.
         std::optional<TunerError> code;
     };
     const auto each = GENERATE(Case{FrontendFault::unsupported, ProbeResult::unsupported, std::nullopt},

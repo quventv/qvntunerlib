@@ -43,6 +43,7 @@
 
 using namespace qvn;
 
+/// @brief A tuner of the bridge: the one it tunes and reads, what it discovers and the text of its last failure.
 struct qvn_td_tuner {
     std::unique_ptr<application::Tuner> value;
     application::CarrierDiscovery* discovery;
@@ -51,6 +52,7 @@ struct qvn_td_tuner {
     // Services of the last read, described on request.
     std::vector<application::ScannedService> listed;
 };
+
 /// @brief Holds where one kind of notice goes, replaced whole so that the reading thread never sees half of a replacement.
 /// @tparam Callback A pointer to the function the caller registered.
 template <typename Callback>
@@ -91,6 +93,7 @@ using DetailsReceiver = ReceiverSlot<qvn_td_event_details_cb>;
 
 /// @brief Holds where the instants of time tables go, and takes them from the reception as an observer.
 struct TimeReceiver final : application::TimeObserver {
+    /// @brief Where the instants go.
     ReceiverSlot<qvn_td_time_cb> slot;
 
     /// @brief Replaces the registration.
@@ -108,6 +111,8 @@ struct TimeReceiver final : application::TimeObserver {
         target->callback(target->context, &wire);
     }
 };
+
+/// @brief A stream of the bridge: the multiplex it replays or receives, its receivers and the text of its last failure.
 struct qvn_td_stream {
     adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
@@ -115,10 +120,14 @@ struct qvn_td_stream {
     // Declared last: destroyed first, which joins its thread.
     std::unique_ptr<application::MultiplexStream> value;
 };
+
+/// @brief A service filter of the bridge and the text of its last failure.
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
     adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
 };
+
+/// @brief An event reader of the bridge, its receivers and the text of its last failure.
 struct qvn_td_event_reader {
     adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
@@ -229,7 +238,9 @@ private:
     adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> failure_;
 };
 
+/// @brief What every handle of the bridge shares: the notice recipient and the platform.
 struct BridgeComposition {
+    /// @brief Takes the notices of every stream and of the vendor drivers.
     std::shared_ptr<BridgeStreamDiagnostic> diagnostic = std::make_shared<BridgeStreamDiagnostic>();
 #if defined(_WIN32)
     adapters::BdaVendorExtensions registry;
@@ -256,8 +267,12 @@ struct BridgeComposition {
     void stop_vendor_notices() const noexcept {}
 #endif
 };
+/// @brief The composition the bridge shares, made once.
 BridgeComposition bridge_composition;
 
+/// @brief Gets the code of a status.
+/// @param result The status of the ABI.
+/// @return The code, empty for success.
 std::string_view status_text(int32_t result) noexcept
 {
     if (result == QVN_TD_OK) { return {}; }
@@ -283,6 +298,10 @@ concept DiagnosedHandle = requires(Handle& handle) { requires FailureHolder<decl
 template <typename Operation>
 concept BridgeOperation = std::invocable<Operation&> && std::convertible_to<std::invoke_result_t<Operation&>, int32_t>;
 
+/// @brief Runs an operation inside the guard, keeping its failure text where a holder says.
+/// @param diagnostic The holder of the failure text; it is cleared first.
+/// @param operation The work of the export.
+/// @return The status of the operation, or the status of the exception that left it.
 template <FailureHolder Held, BridgeOperation F>
 int32_t call(Held& diagnostic, F&& operation) noexcept
 {
@@ -299,12 +318,19 @@ int32_t call(Held& diagnostic, F&& operation) noexcept
         });
 }
 
+/// @brief Runs an operation that has no handle, keeping its failure text in the one of the calling thread.
+/// @param operation The work of the export.
+/// @return The status of the operation.
 template <BridgeOperation F>
 int32_t call(F&& operation) noexcept
 {
     return call(create_error, std::forward<F>(operation));
 }
 
+/// @brief Runs an operation of a handle, keeping its failure text in the handle.
+/// @param handle The handle; null is refused.
+/// @param operation The work of the export.
+/// @return The status of the operation, or a failure for a null handle.
 template <DiagnosedHandle T, BridgeOperation F>
 int32_t call(T* handle, F&& operation) noexcept
 {
@@ -335,6 +361,9 @@ int32_t refuse(Held& diagnostic, std::string_view reason) noexcept
     return QVN_TD_INVALID_REQUEST;
 }
 
+/// @brief Makes a handle inside the guard, keeping the reason of a refusal in the text of the calling thread.
+/// @param operation Makes the handle, or answers null.
+/// @return The handle, or null.
 template <DiagnosedHandle T, typename F>
     requires std::invocable<F&> && std::convertible_to<std::invoke_result_t<F&>, T*>
 T* create(F&& operation) noexcept
@@ -353,6 +382,9 @@ T* create(F&& operation) noexcept
         });
 }
 
+/// @brief Gets the status of the ABI a tuner failure stands for.
+/// @param error The failure.
+/// @return The status.
 int32_t status(application::TunerError error)
 {
     return adapters::TsduckStatus().write(error, [](application::TunerError) { create_error.set("tuner.unknown"); });
@@ -370,8 +402,14 @@ std::optional<std::string> text(qvn_td_text value)
     return value.size == 0 ? std::string{} : std::string(value.data, static_cast<std::size_t>(value.size));
 }
 
+/// @brief Borrows a string as the text of the ABI.
+/// @param value The string, which outlives the use.
+/// @return The text.
 qvn_td_text text(const std::string& value) noexcept { return {value.data(), value.size()}; }
 
+/// @brief Makes the path a UTF-8 source names.
+/// @param source The source.
+/// @return The path.
 std::filesystem::path file_path(const std::string& source)
 {
     return std::filesystem::path(std::u8string(source.begin(), source.end()));
@@ -385,6 +423,11 @@ std::optional<std::span<const uint8_t>> packet_span(const uint8_t* data, uint64_
     return std::span<const uint8_t>{data, static_cast<std::size_t>(size)};
 }
 
+/// @brief Gives each service to a callback.
+/// @param listed The services, or the failure that ended the read.
+/// @param context The caller context.
+/// @param callback Receives each service.
+/// @return The status of the read.
 int32_t services(const std::expected<std::vector<application::ScannedService>, application::TunerError>& listed,
     void* context, qvn_td_services_cb callback)
 {
@@ -397,6 +440,11 @@ int32_t services(const std::expected<std::vector<application::ScannedService>, a
     return QVN_TD_OK;
 }
 
+/// @brief Gives the details of each service to a callback.
+/// @param listed The services.
+/// @param context The caller context.
+/// @param callback Receives the details.
+/// @return Success.
 int32_t describe(const std::vector<application::ScannedService>& listed, void* context, qvn_td_service_details_cb callback)
 {
     const adapters::ServiceDetailsWire wire;
@@ -422,6 +470,11 @@ int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*rece
     });
 }
 
+/// @brief Gives an event to a callback, the details first when it has some.
+/// @param event The event.
+/// @param context The caller context.
+/// @param callback Receives the event.
+/// @param details Where the details go.
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
     const adapters::EventDetailsWire wire;
@@ -556,6 +609,7 @@ int32_t QVN_TD_CALL qvn_td_discoveries(qvn_td_tuner* handle, void* context, qvn_
         return QVN_TD_OK;
     });
 }
+
 qvn_td_text QVN_TD_CALL qvn_td_last_failure(qvn_td_tuner* handle)
 {
     if (!handle) { return {nullptr, 0}; }
@@ -733,6 +787,7 @@ int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream* handle, void* conte
 {
     return replace_receiver(handle, &qvn_td_stream::time, context, callback);
 }
+
 int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_topology* out, void* context, qvn_td_text_cb network_type)
 {
     return call([&]() -> int32_t {

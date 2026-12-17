@@ -19,9 +19,11 @@ public:
     }
 
     /// @brief Gets the carriers counted.
+    /// @return The count.
     [[nodiscard]] std::size_t carriers() const noexcept { return carriers_; }
 
     /// @brief Gets the services of the carriers counted.
+    /// @return The count.
     [[nodiscard]] std::size_t services() const noexcept { return services_; }
 
 private:

@@ -42,8 +42,11 @@ protected:
     void write(application::DiagnosticLevel level, std::string_view site, std::string_view message) noexcept override;
 
 private:
+    /// @brief Writes the trace, debug and info lines.
     adapters::SpdlogDiagnostics lines_;
+    /// @brief Takes the warnings and the errors.
     application::Telemetry& telemetry_;
+    /// @brief Takes the exceptions that escaped.
     std::shared_ptr<application::LogFailureReporter> failures_;
 };
 

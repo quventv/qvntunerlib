@@ -20,15 +20,24 @@ struct Unprintable {};
 
 /// @brief A value that counts how often it is formatted, to show that a dropped line is never formatted.
 struct Counted {
+    /// @brief How many times a value was formatted.
     static inline std::atomic<unsigned> formatted{0};
 };
 
 } // namespace
 
+/// @brief Formats a counted value, and counts it.
 template <>
 struct std::formatter<Counted> {
+    /// @brief Reads the format specification, which is empty.
+    /// @param context The context.
+    /// @return The start of the text.
     template <typename ParseContext>
     constexpr auto parse(ParseContext& context) { return context.begin(); }
+
+    /// @brief Writes the value and counts it.
+    /// @param context The context.
+    /// @return The end of the text written.
     template <typename Context>
     auto format(const Counted&, Context& context) const -> typename Context::iterator
     {
@@ -37,10 +46,18 @@ struct std::formatter<Counted> {
     }
 };
 
+/// @brief Fails to format an unprintable value.
 template <>
 struct std::formatter<Unprintable> {
+    /// @brief Reads the format specification, which is empty.
+    /// @param context The context.
+    /// @return The start of the text.
     template <typename ParseContext>
     constexpr auto parse(ParseContext& context) { return context.begin(); }
+
+    /// @brief Throws, as a value that cannot be written does.
+    /// @param context The context.
+    /// @exception std::runtime_error Always.
     template <typename Context>
     auto format(const Unprintable&, Context&) const -> typename Context::iterator
     {

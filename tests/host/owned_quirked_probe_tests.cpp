@@ -1,11 +1,12 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <utility>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/device_quirks.hpp"
 #include "device_passport_fixtures.hpp"
@@ -19,18 +20,28 @@ namespace {
 /// @brief Answers the same passport for every device, and tells whether the platform reads passports.
 class FixedProbe final : public application::DeviceCapabilityProbe {
 public:
+    /// @brief Takes the passport and the support it tells.
+    /// @param passport The passport every device gets.
+    /// @param support What the platform says about passports.
     FixedProbe(application::DevicePassport passport, application::PassportSupport support) : passport_(std::move(passport)), support_(support) {}
+    /// @inheritdoc
     [[nodiscard]] application::PassportSupport support() const noexcept override { return support_; }
+    /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
         return passport_;
     }
 
 private:
+    /// @brief The passport.
     application::DevicePassport passport_;
+    /// @brief What the platform says.
     application::PassportSupport support_;
 };
 
+/// @brief Makes a table with one quirk for the device of the test.
+/// @param system The system the quirk removes.
+/// @return The table.
 application::DeviceQuirkTable quirk_of(application::DeliverySystem system)
 {
     application::DeviceQuirkTable table;
@@ -38,6 +49,9 @@ application::DeviceQuirkTable quirk_of(application::DeliverySystem system)
     return table;
 }
 
+/// @brief Makes a device.
+/// @param product The product identifier.
+/// @return The device.
 application::TunerDevice device_of(std::uint16_t product)
 {
     return application::TunerDevice{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, product};

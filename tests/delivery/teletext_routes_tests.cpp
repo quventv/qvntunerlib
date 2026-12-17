@@ -1,12 +1,20 @@
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <fstream>
-#include <httplib.h>
-#include <nlohmann/json.hpp>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <httplib.h>
+#include <nlohmann/json.hpp>
 
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
@@ -22,9 +30,12 @@ using testing::Served;
 
 namespace {
 
+/// @brief The packet identifier the fixture channels carry teletext on.
 constexpr std::uint16_t pid = testing::teletext_pid;
 
 /// @brief Makes the limits of the sessions of a case.
+/// @param open_wait How long a request waits for a channel to open.
+/// @return The limits.
 application::teletext::TeletextSessionLimits sessions_with(std::chrono::milliseconds open_wait)
 {
     auto made = testing::limits(30000ms);
@@ -33,6 +44,8 @@ application::teletext::TeletextSessionLimits sessions_with(std::chrono::millisec
 }
 
 /// @brief Joins the text of every line a port recorded.
+/// @param diagnostics The port.
+/// @return The text, a line for each message.
 std::string text_of(const testing::RecordingDiagnostics& diagnostics)
 {
     std::string text;
@@ -42,26 +55,43 @@ std::string text_of(const testing::RecordingDiagnostics& diagnostics)
 
 /// @brief Holds the table of sessions, its fakes, the port of the routes and the routes.
 struct Rig {
+    /// @brief Makes a rig.
+    /// @param chosen The times of the routes.
+    /// @param open_wait How long a request waits for a channel to open.
     explicit Rig(delivery::TeletextRouteTimes chosen = delivery::TeletextRouteTimes{2000ms, 50ms}, std::chrono::milliseconds open_wait = 10s)
         : sessions_limits(sessions_with(open_wait)), times(chosen)
     {
     }
 
+    /// @brief Keeps the lines the routes write.
     std::shared_ptr<testing::RecordingDiagnostics> route_log = std::make_shared<testing::RecordingDiagnostics>();
+    /// @brief Opens the streams of the sessions.
     testing::ScriptedStreams streams;
+    /// @brief Tells the PID of each channel.
     testing::FixedPids pids;
+    /// @brief The limits of the sessions.
     application::teletext::TeletextSessionLimits sessions_limits;
+    /// @brief Takes the reports of the sessions, and does nothing with them.
     application::teletext::SilentSessionObserver observer;
+    /// @brief Keeps the lines the sessions write.
     testing::RecordingDiagnostics diagnostics;
+    /// @brief The clock the sessions read.
     application::SystemSteadyClock clock;
+    /// @brief The table of sessions.
     application::teletext::TeletextSessions sessions{streams, pids, clock, sessions_limits, observer, diagnostics};
+    /// @brief The times of the routes.
     delivery::TeletextRouteTimes times;
+    /// @brief The routes under test.
     delivery::TeletextRoutes routes{sessions, route_log, times};
 };
 
 /// @brief Reads the body of a stream as it arrives and tells when a text has been seen.
 class Collected final {
 public:
+    /// @brief Keeps a chunk of the body.
+    /// @param data The chunk.
+    /// @param size Its size.
+    /// @return `false` once the case told it to leave; otherwise `true`.
     bool receive(const char* data, std::size_t size)
     {
         const std::scoped_lock lock(mutex);
@@ -72,12 +102,17 @@ public:
     /// @brief Makes the next chunk end the download, as a client that goes away does.
     void leave() { leaving = true; }
 
+    /// @brief Tells whether the body holds a text.
+    /// @param text The text.
+    /// @return `true` if it does; otherwise `false`.
     [[nodiscard]] bool contains(const std::string& text) const
     {
         const std::scoped_lock lock(mutex);
         return body.contains(text);
     }
 
+    /// @brief Gets what was received.
+    /// @return The body so far.
     [[nodiscard]] std::string text() const
     {
         const std::scoped_lock lock(mutex);
@@ -85,14 +120,20 @@ public:
     }
 
 private:
+    /// @brief Guards the body.
     mutable std::mutex mutex;
+    /// @brief What was received.
     std::string body;
+    /// @brief Whether the next chunk ends the download.
     std::atomic<bool> leaving{false};
 };
 
 /// @brief Reads an event stream on a thread until the server ends it.
 class Listening final {
 public:
+    /// @brief Starts reading a path.
+    /// @param served The server.
+    /// @param path The path of the stream.
     Listening(const Served& served, const std::string& path)
         : worker_([this, port = served.port(), path] {
               httplib::Client client("127.0.0.1", port);
@@ -104,19 +145,30 @@ public:
     {
     }
 
+    /// @brief Waits for the reading to end.
     ~Listening() { worker_.join(); }
 
     Listening(const Listening&) = delete;
     Listening& operator=(const Listening&) = delete;
 
+    /// @brief What was received.
     Collected collected;
+    /// @brief The status of the answer, or -1 when there was none.
     std::atomic<int> status{0};
+    /// @brief Whether the reading ended.
     std::atomic<bool> finished{false};
 
 private:
+    /// @brief The thread that reads.
     std::thread worker_;
 };
 
+/// @brief Opens a channel, gives it bytes and reads the list of its pages.
+/// @param served The server.
+/// @param streams The streams the sessions open.
+/// @param channel The channel.
+/// @param bytes What the channel sends.
+/// @return The list.
 Json first_list(Served& served, testing::ScriptedStreams& streams, std::uint32_t channel, const std::vector<std::uint8_t>& bytes)
 {
     const auto asked = served.get("/api/v1/channels/" + std::to_string(channel) + "/teletext");
@@ -219,6 +271,7 @@ TEST_CASE("A page wait ends when the channel ends", "[delivery][teletext][routes
     CHECK(status == 404);
     CHECK(std::chrono::steady_clock::now() - started < 30s);
 }
+
 TEST_CASE("A wait longer than the limit is cut to the limit", "[delivery][teletext][routes]")
 {
     // The limit is 10 ms; the wait asked is years.
@@ -298,9 +351,13 @@ TEST_CASE("A channel of nine digits that fits is asked for and one the line-up l
 
 TEST_CASE("A refusal of the channel answers with the code and status the channel routes use", "[delivery][teletext][routes]")
 {
+    /// @brief A refusal of the channel and the answer it gets.
     struct Case {
+        /// @brief The refusal of the opening.
         application::ChannelOpenError given;
+        /// @brief The status of the answer.
         int status;
+        /// @brief The code in the body.
         const char* code;
     };
     const auto each = GENERATE(Case{application::ChannelOpenError::unknown_channel, 404, "channel.unknown"},
@@ -342,7 +399,9 @@ TEST_CASE("A channel with no teletext, one the line-up lacks and a table at its 
 
 TEST_CASE("A channel that cannot be opened because the table throws answers a failure and logs it", "[delivery][teletext][routes]")
 {
+    /// @brief Streams that throw as they open.
     struct Throwing final : application::ChannelStreams {
+        /// @inheritdoc
         std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> open(std::uint32_t) override
         {
             throw std::runtime_error("fixture open failure");

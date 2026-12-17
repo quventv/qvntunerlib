@@ -67,10 +67,13 @@ public:
     }
 
 private:
+    /// @brief The lowest rating byte that codes an age.
     static constexpr std::uint8_t first_coded_rating = 1;
+    /// @brief The highest rating byte that codes an age.
     static constexpr std::uint8_t last_coded_rating = 15;
+    /// @brief What a rating byte is raised by to give the age.
     static constexpr unsigned age_offset = 3;
-    // The main genres, for level one 1 to 10.
+    /// @brief The names of the main genres, for the first level 1 to 10.
     static constexpr std::array<std::string_view, 10> genres_{"Movie/Drama", "News/Current affairs", "Show/Game show", "Sports",
         "Children's/Youth programmes", "Music/Ballet/Dance", "Arts/Culture", "Social/Political issues/Economics",
         "Education/Science/Factual topics", "Leisure hobbies"};

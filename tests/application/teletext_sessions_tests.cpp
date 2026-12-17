@@ -1,24 +1,27 @@
 #include <algorithm>
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <condition_variable>
-#include <deque>
+#include <cstdint>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
-#include "application/teletext/teletext_sessions.hpp"
-#include "teletext_service_stream.hpp"
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
 #include "../support/counting_clock.hpp"
 #include "../support/manual_steady_clock.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/teletext/teletext_sessions.hpp"
+#include "teletext_service_stream.hpp"
 #include "teletext_session_fakes.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -32,30 +35,42 @@ using testing::CountingClock;
 using testing::FixedPids;
 using testing::ManualSteadyClock;
 using testing::Reports;
-using testing::ended_as;
 using testing::ScriptedStream;
 using testing::ScriptedStreams;
 using testing::StreamState;
+using testing::ended_as;
 using testing::eventually;
 using testing::limits;
+
+/// @brief The packet identifier the fixture channels carry teletext on.
 constexpr std::uint16_t pid = testing::teletext_pid;
 
 /// @brief Holds a table of sessions with its fakes.
 struct Rig {
+    /// @brief Makes a rig.
+    /// @param chosen The limits of the sessions.
     explicit Rig(TeletextSessionLimits chosen = limits())
         : sessions(streams, pids, clock, chosen, reports, diagnostics)
     {
     }
 
+    /// @brief Opens the streams of the sessions.
     ScriptedStreams streams;
+    /// @brief Tells the PID of each channel.
     FixedPids pids;
+    /// @brief The clock the sessions read.
     CountingClock clock;
+    /// @brief Takes the reports of the sessions that end.
     Reports reports;
+    /// @brief Takes the lines of the sessions.
     testing::RecordingDiagnostics diagnostics;
+    /// @brief The table under test.
     TeletextSessions sessions;
 };
 
 /// @brief Waits until a session has made one whole look at its stream after this call.
+/// @param state The state of the stream.
+/// @return `true` if the look was made in time; otherwise `false`.
 bool looked(const StreamState& state)
 {
     const auto seen = state.reads.load();
@@ -63,6 +78,9 @@ bool looked(const StreamState& state)
 }
 
 /// @brief Waits until a request is waiting for an opening, which is when it keeps reading the clock.
+/// @param clock The clock the request reads.
+/// @param seen The number of reads made before the request started.
+/// @return `true` if the request is waiting; otherwise `false`.
 bool waits_for_opening(const CountingClock& clock, unsigned seen)
 {
     return eventually([&] { return clock.reads() >= seen + 2; });
@@ -286,6 +304,7 @@ TEST_CASE("Once its last user is gone a session ends as idle after the idle time
     REQUIRE(rig.reports.reports.size() == 1);
     CHECK(rig.reports.reports[0].end == TeletextSessionEnd::idle);
 }
+
 TEST_CASE("A session that ended is replaced by a new one at the next request", "[teletext][sessions]")
 {
     Rig rig;
@@ -559,6 +578,9 @@ TEST_CASE("A channel is told to carry teletext, to lack it or to be unknown with
 namespace {
 
 /// @brief Makes one entry of a programme map.
+/// @param kind The class of the component.
+/// @param at The packet identifier.
+/// @return The entry.
 application::ListedComponent listed(application::ComponentClass kind, std::uint16_t at)
 {
     application::ListedComponent entry;
@@ -731,13 +753,18 @@ TEST_CASE("A channel whose stream cannot be opened is refused as the stream says
     CHECK(rig.sessions.size() == 0);
 }
 
+namespace {
+
 /// @brief An observer that reads the table it reports on, once the table has started to replace the session it reports.
 /// @details The table looks the channel up again only after it let go of the old session, and destroys that session, which waits for
 /// this call, after its lock; a table that destroyed it under the lock would never come to the look-up.
 class ReadingObserver final : public application::teletext::TeletextSessionObserver {
 public:
+    /// @brief Makes an observer.
+    /// @param pids The line-up the table looks channels up in.
     explicit ReadingObserver(const FixedPids& pids) : pids_(pids) {}
 
+    /// @inheritdoc
     void ended(const TeletextSessionReport&) override
     {
         ++entered;
@@ -748,13 +775,19 @@ public:
         }
     }
 
+    /// @brief The table the observer reads; set by the case.
     std::atomic<TeletextSessions*> table{nullptr};
+    /// @brief How many reports the observer took.
     std::atomic<int> entered{0};
+    /// @brief Whether the observer read the table once the session was being replaced.
     std::atomic<bool> read{false};
 
 private:
+    /// @brief The line-up the table looks channels up in.
     const FixedPids& pids_;
 };
+
+} // namespace
 
 TEST_CASE("A session that is still ending is destroyed outside the table lock, so its observer may read the table", "[teletext][sessions]")
 {
@@ -774,6 +807,7 @@ TEST_CASE("A session that is still ending is destroyed outside the table lock, s
     CHECK(observer.read.load());
     observer.table = nullptr;
 }
+
 TEST_CASE("A session writes its opening at Info and a normal end at Info", "[teletext][sessions][diagnostics]")
 {
     using application::DiagnosticLevel;
@@ -804,6 +838,7 @@ TEST_CASE("Whoever sees a session finished finds its end line written and its re
         CHECK(rig.reports.count() == 1);
     }
 }
+
 TEST_CASE("A session that fell behind or went silent ends with a warning", "[teletext][sessions][diagnostics]")
 {
     using application::DiagnosticLevel;
@@ -920,6 +955,7 @@ namespace {
 /// @brief Holds the report of an ending session until the test lets it go.
 class GatedObserver final : public TeletextSessionObserver {
 public:
+    /// @inheritdoc
     void ended(const TeletextSessionReport&) override
     {
         ++entered;
@@ -927,6 +963,7 @@ public:
         changed.wait(lock, [this] { return open; });
     }
 
+    /// @brief Lets the held reports go on.
     void let_go()
     {
         {
@@ -936,9 +973,13 @@ public:
         changed.notify_all();
     }
 
+    /// @brief How many reports the observer took.
     std::atomic<int> entered{0};
+    /// @brief Guards `open`.
     std::mutex mutex;
+    /// @brief Signals that `open` changed.
     std::condition_variable changed;
+    /// @brief Whether the reports go on.
     bool open = false;
 };
 

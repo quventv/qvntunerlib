@@ -20,15 +20,20 @@ struct OnAir {
 /// @brief Offers the events of a span to a reader that visits a source.
 class SpanEvents final : public GuideEventSource {
 public:
+    /// @brief Offers the events of a span.
+    /// @param events The events, which outlive this object.
     explicit SpanEvents(std::span<const GuideEvent> events) noexcept : events_(events) {}
 
+    /// @inheritdoc
     [[nodiscard]] std::vector<GuideEvent> events() const override { return {events_.begin(), events_.end()}; }
 
+    /// @inheritdoc
     void visit(const std::function<void(const GuideEvent&)>& each) const override
     {
         for (const auto& event : events_) { each(event); }
     }
 
+    /// @inheritdoc
     void report_invalid() const noexcept override {}
 
 private:

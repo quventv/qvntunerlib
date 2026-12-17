@@ -68,6 +68,7 @@ public:
         std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
         RouteGroups groups = {});
 
+    /// @brief Stops the server before the routes lose what they read.
     ~NativeApiFrontend() override;
 
 protected:
@@ -87,37 +88,99 @@ protected:
     void refuse_oversized(const httplib::Request& request, httplib::Response& response) const override;
 
 private:
+    /// @brief Checks the token and the lease role of a request that changes a recording.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return True when the request may go on.
     [[nodiscard]] bool permits_recordings(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves the XMLTV guide.
+    /// @param response The answer.
     void serve_guide(httplib::Response& response) const;
+
+    /// @brief Serves the health of the device.
+    /// @param response The answer.
     void serve_health(httplib::Response& response) const;
+
+    /// @brief Serves the line-up.
+    /// @param response The answer.
     void serve_lineup(httplib::Response& response) const;
+
+    /// @brief Serves the devices of the machine.
+    /// @param response The answer.
     void serve_devices(httplib::Response& response) const;
+
+    /// @brief Serves the stream of signal events.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_signal(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves the recording leases that are held.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_leases(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Takes a recording lease.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_lease_taken(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Releases a recording lease.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_lease_released(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Starts a scan.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_scan_started(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Stops the scan.
+    /// @param request The request.
+    /// @param response The answer.
     void serve_scan_stopped(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Checks the token of a request that starts or stops a scan.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return True when the request may go on.
     [[nodiscard]] bool permits_scan(const httplib::Request& request, httplib::Response& response) const;
+
     /// @brief Starts the scan a request asks for, or writes why it was not started.
     /// @param asked What the body of the request asks the scan to visit.
     /// @param response The answer; written only on a refusal.
     /// @return `true` if a scan is under way.
     [[nodiscard]] bool start_scan(const ScanBody& asked, httplib::Response& response) const;
+
+    /// @brief Writes the reading of every tuner as a JSON document.
+    /// @return The document.
     [[nodiscard]] std::string signal_document() const;
 
+    /// @brief The guide served.
     const application::GuideSource& guide_;
+    /// @brief The line-up served.
     const application::LineupSource& lineup_;
+    /// @brief Says which logo each channel has.
     const application::LogoCatalogue& logos_;
+    /// @brief The roles that start and describe scans.
     ScanDesk scans_;
+    /// @brief The recording lease role.
     application::RecordingLeases& recordings_;
+    /// @brief The secret a request that changes state carries.
     BearerToken token_;
+    /// @brief The readings of the tuners.
     const application::SignalReadings& signal_;
+    /// @brief The views made over an inventory, when the frontend was made over one.
     std::unique_ptr<application::InventoryViews> owned_views_;
+    /// @brief The devices with their positions and states.
     const application::DeviceViews& views_;
+    /// @brief The time between two events of the signal stream.
     std::chrono::milliseconds signal_pace_;
+    /// @brief The signal event streams served now.
     mutable std::atomic<unsigned> signal_streams_{0};
+    /// @brief Reads the logger failures of the host.
     LogFailures log_failures_;
+    /// @brief The route groups of other areas.
     RouteGroups groups_;
 };
 

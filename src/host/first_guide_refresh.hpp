@@ -62,10 +62,15 @@ public:
     void poll();
 
 private:
+    /// @brief Tells whether the scan runs.
     const application::ScanStatusSource& scans_;
+    /// @brief Starts the refresh.
     application::GuideRefreshControl& refresh_;
+    /// @brief Takes the line of the start or of its refusal.
     application::Diagnostics& diagnostics_;
+    /// @brief Whether the refresh is still to be started.
     bool waiting_;
+    /// @brief How many starts were refused by a refusal that may pass.
     unsigned refused_ = 0;
 };
 

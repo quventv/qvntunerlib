@@ -12,22 +12,35 @@ namespace qvn::cabi {
 
 namespace {
 
+/// @brief Writes a boolean as the flag of a record.
+/// @param value The boolean.
+/// @return 1 or 0.
 std::uint32_t flag(bool value) noexcept
 {
     return value ? 1U : 0U;
 }
 
+/// @brief Writes a size as the count of a record, which holds 32 bits.
+/// @param size The size.
+/// @return The size, or the largest count when it does not fit.
 std::uint32_t count_of(std::size_t size) noexcept
 {
     return static_cast<std::uint32_t>((std::min)(size, static_cast<std::size_t>((std::numeric_limits<std::uint32_t>::max)())));
 }
 
+/// @brief Writes a fact that may be unknown.
+/// @param fact The fact.
+/// @return `QVN_TRI_UNKNOWN`, `QVN_TRI_YES` or `QVN_TRI_NO`.
 std::uint32_t tri_of(const std::optional<bool>& fact) noexcept
 {
     if (!fact.has_value()) { return QVN_TRI_UNKNOWN; }
     return *fact ? QVN_TRI_YES : QVN_TRI_NO;
 }
 
+/// @brief Makes the record of a component with the fields every kind has.
+/// @param kind The kind.
+/// @param pid The packet identifier.
+/// @return The record, with an empty language.
 qvn_component blank(std::uint32_t kind, std::uint32_t pid) noexcept
 {
     qvn_component record{};
@@ -41,6 +54,9 @@ qvn_component blank(std::uint32_t kind, std::uint32_t pid) noexcept
 /// @brief Maps each alternative of a stream to the record of its kind.
 class ComponentVisitor final {
 public:
+    /// @brief Maps a video stream.
+    /// @param stream The stream.
+    /// @return The record.
     qvn_component operator()(const qvntuner::VideoStream& stream) const
     {
         auto record = blank(QVN_COMPONENT_VIDEO, stream.pid);
@@ -48,6 +64,9 @@ public:
         return record;
     }
 
+    /// @brief Maps an audio stream.
+    /// @param stream The stream.
+    /// @return The record.
     qvn_component operator()(const qvntuner::AudioStream& stream) const
     {
         auto record = blank(QVN_COMPONENT_AUDIO, stream.pid);
@@ -57,6 +76,9 @@ public:
         return record;
     }
 
+    /// @brief Maps a subtitle stream.
+    /// @param stream The stream.
+    /// @return The record.
     qvn_component operator()(const qvntuner::SubtitleStream& stream) const
     {
         auto record = blank(QVN_COMPONENT_SUBTITLE, stream.pid);
@@ -67,6 +89,9 @@ public:
         return record;
     }
 
+    /// @brief Maps a teletext stream.
+    /// @param stream The stream.
+    /// @return The record.
     qvn_component operator()(const qvntuner::TeletextStream& stream) const
     {
         auto record = blank(QVN_COMPONENT_TELETEXT, stream.pid);
@@ -76,6 +101,9 @@ public:
         return record;
     }
 
+    /// @brief Maps a data stream.
+    /// @param stream The stream.
+    /// @return The record.
     qvn_component operator()(const qvntuner::DataStream& stream) const
     {
         auto record = blank(QVN_COMPONENT_DATA, stream.pid);
@@ -329,6 +357,7 @@ qvn_lease_info Records::of(const qvntuner::RecordingLease& lease) const
     record.id = lease.id().c_str();
     return record;
 }
+
 qvn_health Records::of(const qvntuner::Health& health) const
 {
     qvn_health record{};
@@ -339,4 +368,5 @@ qvn_health Records::of(const qvntuner::Health& health) const
     record.log_failures = health.log_failures;
     return record;
 }
+
 } // namespace qvn::cabi

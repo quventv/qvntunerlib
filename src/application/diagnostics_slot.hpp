@@ -8,6 +8,7 @@ namespace qvn::application {
 /// @brief Holds the port a component writes to, which is silent until one is given.
 class DiagnosticsSlot final {
 public:
+    /// @brief Makes a slot that drops every line until a port is given.
     DiagnosticsSlot() = default;
     DiagnosticsSlot(const DiagnosticsSlot&) = delete;
     DiagnosticsSlot& operator=(const DiagnosticsSlot&) = delete;

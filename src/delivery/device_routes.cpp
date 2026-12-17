@@ -16,6 +16,7 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The path of the passport of a device, with its position.
 constexpr const char* capabilities_path = R"(/api/v1/devices/(\d{1,4})/capabilities)";
 
 } // namespace
@@ -110,4 +111,5 @@ void DeviceRoutes::answer_passport(std::size_t ordinal, const application::Locat
     diagnostics_->debug("devices.served", "The passport of tuner {} was served.", ordinal);
     JsonReply(response).document(application::DevicePassportDocuments().describe(*passport, QVN_VERSION, device.view.status, device.view.device.link));
 }
+
 } // namespace qvn::delivery

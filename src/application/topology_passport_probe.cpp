@@ -9,6 +9,7 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The site of the lines of the probe.
 constexpr std::string_view site = "passport.topology";
 
 /// @brief The statistics the standard BDA interface defines, read as percentages of a scale the driver does not state.
@@ -23,6 +24,8 @@ ProbeResult result_of(bool stated) noexcept
 }
 
 /// @brief Adds the delivery systems the inventory lists, and a notice for each name this library has no system for.
+/// @param passport The passport that receives them.
+/// @param device The device, as the inventory lists it.
 void add_systems(DevicePassport& passport, const TunerDevice& device)
 {
     for (const auto& name : device.systems) {
@@ -40,6 +43,8 @@ void add_systems(DevicePassport& passport, const TunerDevice& device)
 }
 
 /// @brief Names the driver, leaving a text the platform did not read as nothing.
+/// @param facts What the platform read.
+/// @return The driver.
 DriverIdentity driver_of(const DeviceTopologyFacts& facts)
 {
     DriverIdentity driver;

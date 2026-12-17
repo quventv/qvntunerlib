@@ -17,8 +17,12 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The instant the events are placed at.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
+/// @brief Makes an event.
+/// @param id The identifier.
+/// @return The event.
 application::GuideEvent event(std::uint16_t id)
 {
     return application::GuideEvent{8572, 203, domain::ServiceId(1551), id, noon, 30min, "Titolo", "Breve"};
@@ -26,8 +30,11 @@ application::GuideEvent event(std::uint16_t id)
 
 /// @brief Holds a codec over the limits of the host and the log it writes causes to.
 struct Rig {
+    /// @brief The limits of the codec.
     host::GuideSnapshotLimits limits;
+    /// @brief The codec.
     host::GuideSnapshotCodec codec{limits};
+    /// @brief The log the causes are written to.
     host::SnapshotLog log{std::make_shared<spdlog::logger>("codec"), "Guide"};
 };
 
@@ -169,6 +176,7 @@ TEST_CASE("A snapshot of a version this reader does not know is refused after it
 
     CHECK_FALSE(rig.codec.restored(text, rig.log).has_value());
 }
+
 TEST_CASE("An object that stands anywhere but in the list of events is not an event, though it looks like one", "[host][guide][codec]")
 {
     Rig rig;
@@ -182,6 +190,7 @@ TEST_CASE("An object that stands anywhere but in the list of events is not an ev
     CHECK_FALSE(rig.codec.restored(R"({"events":[],"extra":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
     CHECK(rig.codec.restored(R"({"events":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
 }
+
 TEST_CASE("The counted form says how many events the text left out for the limit of bytes", "[host][guide][codec][bounds]")
 {
     Rig rig;

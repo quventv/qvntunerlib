@@ -3,7 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-#include <thread>
+#include <string_view>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -12,20 +12,37 @@
 
 namespace {
 
+/// @brief Owns a handle and closes it.
 class Handle final {
 public:
+    /// @brief Takes a handle.
+    /// @param value The handle; one that is not valid is not closed.
     explicit Handle(HANDLE value) noexcept : value_(value) {}
+    /// @brief Closes the handle.
     ~Handle() { if (valid()) { CloseHandle(value_); } }
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
+    /// @brief Tells whether the handle can be used.
+    /// @return `true` when it can; otherwise `false`.
     [[nodiscard]] bool valid() const { return value_ != nullptr && value_ != INVALID_HANDLE_VALUE; }
+    /// @brief Gets the handle.
+    /// @return The handle.
     [[nodiscard]] HANDLE get() const { return value_; }
+
 private:
+    /// @brief The handle.
     HANDLE value_;
 };
 
+/// @brief Takes the control events of this process, so that it survives them.
+/// @param event The event.
+/// @return `TRUE` for a break and for a control-C.
 BOOL WINAPI ignore_break(DWORD event) { return event == CTRL_BREAK_EVENT || event == CTRL_C_EVENT; }
 
+/// @brief Reports a failure and ends the child that is still running.
+/// @param what The reason.
+/// @param child The child; null when none was started.
+/// @return 1.
 int fail(std::string_view what, HANDLE child = nullptr)
 {
     if (child && WaitForSingleObject(child, 0) == WAIT_TIMEOUT) {
@@ -38,6 +55,10 @@ int fail(std::string_view what, HANDLE child = nullptr)
 
 } // namespace
 
+/// @brief Starts the host in its own console, sends it a control event and checks it ends cleanly.
+/// @param argc The number of arguments.
+/// @param argv The host, the recording, a working folder and optionally `ctrl-c`.
+/// @return 0 when the host ended cleanly with one ready line; otherwise 1.
 int main(int argc, char** argv)
 {
     SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);

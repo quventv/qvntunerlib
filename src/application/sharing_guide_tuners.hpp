@@ -17,6 +17,7 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<GuideTunerLease>, LeaseError> reserve() override;
 
 private:
+    /// @brief The sharing the tuners come from.
     MultiplexSharing& sharing_;
 };
 

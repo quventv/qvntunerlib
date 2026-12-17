@@ -10,8 +10,14 @@ using namespace qvn::domain;
 
 namespace {
 
+/// @brief A transport packet.
 using Packet = std::array<std::uint8_t, transport_packet_size>;
 
+/// @brief Makes a packet with the sync byte and the first bytes of a header.
+/// @param second The second byte.
+/// @param third The third byte.
+/// @param fourth The fourth byte.
+/// @return The packet; the rest is zero.
 Packet packet_of(std::uint8_t second, std::uint8_t third, std::uint8_t fourth)
 {
     Packet packet{};

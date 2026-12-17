@@ -1,4 +1,4 @@
-#include "../support/recording_telemetry.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -10,13 +10,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
-#include "application/guide_now.hpp"
-#include "application/guide_window.hpp"
-#include "application/guide_store.hpp"
-#include "../support/recording_diagnostics.hpp"
-#include "application/lineup_guide.hpp"
 #include "../support/present.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
 #include "../support/settable_lineup.hpp"
+#include "application/guide_now.hpp"
+#include "application/guide_store.hpp"
+#include "application/guide_window.hpp"
+#include "application/lineup_guide.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -25,8 +26,16 @@ using qvn::domain::ServiceId;
 
 namespace {
 
+/// @brief The instant the cases are set at.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
+/// @brief Makes an event.
+/// @param service The service identifier.
+/// @param id The event identifier.
+/// @param starts The start.
+/// @param lasts The length.
+/// @param title The title.
+/// @return The event.
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title = "t")
 {
     return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), {}};
@@ -122,16 +131,21 @@ TEST_CASE("The guide of a line-up names its channels by number and leaves out a 
 
 TEST_CASE("Events whose time XMLTV cannot hold are left out of the guide with one warning that counts them", "[application][guide][store][log]")
 {
+    /// @brief A source of events, one of which XMLTV cannot hold.
     class Unwritable final : public GuideEventSource {
     public:
+        /// @inheritdoc
         std::vector<GuideEvent> events() const override
         {
             return {event(1, 1, noon, 1h, "Valid"), event(1, 2, std::chrono::sys_seconds::max() - 1s, 2s, "Far"), event(1, 3, noon, 0s, "Empty")};
         }
+        /// @inheritdoc
         void visit(const std::function<void(const GuideEvent&)>& each) const override
         {
             for (const auto& held : events()) { each(held); }
         }
+
+        /// @inheritdoc
         void report_invalid() const noexcept override {}
     };
     const Unwritable source;
@@ -148,6 +162,7 @@ TEST_CASE("Events whose time XMLTV cannot hold are left out of the guide with on
     const auto lines = diagnostics.lines();
     CHECK(std::ranges::any_of(lines, [](const auto& line) { return line.message == "2 events of the guide have a time XMLTV cannot hold and were left out."; }));
 }
+
 TEST_CASE("A line-up with no event still gives a well-formed guide with its channels", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;
@@ -159,6 +174,7 @@ TEST_CASE("A line-up with no event still gives a well-formed guide with its chan
         == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n  <channel id=\"7\">\n"
            "    <display-name>Solo</display-name>\n  </channel>\n</tv>\n");
 }
+
 TEST_CASE("A full guide store re-arms its sweep after the wall clock moved backwards", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;
@@ -251,16 +267,25 @@ TEST_CASE("A lineup guide skips invalid events and shares the store's once-only 
     /// @brief Supplies invalid events alongside the store's valid events.
     class OverflowEvents final : public GuideEventSource {
     public:
+        /// @brief Makes the source.
+        /// @param store The store of the valid events.
+        /// @param extra The invalid events.
         OverflowEvents(const GuideStore& store, std::vector<GuideEvent> extra) : store_(store), extra_(std::move(extra)) {}
+
+        /// @inheritdoc
         [[nodiscard]] std::vector<GuideEvent> events() const override
         {
             auto events = store_.events();
             events.insert(events.end(), extra_.begin(), extra_.end());
             return events;
         }
+        /// @inheritdoc
         void report_invalid() const noexcept override { store_.report_invalid(); }
+
     private:
+        /// @brief The store of the valid events.
         const GuideStore& store_;
+        /// @brief The invalid events.
         std::vector<GuideEvent> extra_;
     };
     qvn::testing::RecordingTelemetry telemetry;
@@ -285,8 +310,10 @@ TEST_CASE("A lineup guide skips invalid events and shares the store's once-only 
 
 TEST_CASE("Invalid and full guide events warn once each under concurrent arrivals; expiry stays silent", "[application][guide][store][outcomes]")
 {
+    /// @brief Counts the reports by site.
     class Reports final : public Telemetry {
     public:
+        /// @inheritdoc
         void report(TelemetryLevel level, std::string_view site, std::string_view) override
         {
             if (level != TelemetryLevel::warning) { ++wrong_level; }
@@ -295,7 +322,9 @@ TEST_CASE("Invalid and full guide events warn once each under concurrent arrival
             else { ++unexpected; }
             if (store) { (void)store->size(); }
         }
+        /// @brief The store the reports are made about.
         GuideStore* store = nullptr;
+        /// @brief The reports of an invalid event, of a full store, of another site and of a level other than a warning.
         std::atomic<unsigned> invalid{0}, full{0}, unexpected{0}, wrong_level{0};
     } reports;
     GuideStore store(0, reports);
@@ -325,8 +354,10 @@ TEST_CASE("Invalid and full guide events warn once each under concurrent arrival
 
 TEST_CASE("Unavailable telemetry cannot change guide refusal outcomes or valid data", "[application][guide][store]")
 {
+    /// @brief Telemetry that cannot take a report.
     class RefusedReport final : public Telemetry {
     public:
+        /// @inheritdoc
         void report(TelemetryLevel, std::string_view, std::string_view) override { throw 7; }
     } reports;
     GuideStore store(1, reports);
@@ -390,6 +421,7 @@ TEST_CASE("A visitor of the store may call back into it, and reads what the stor
 
     CHECK(titles == std::vector<std::string>{"first of 4", "replaced of 4", "added of 4"});
 }
+
 TEST_CASE("The channels on the air read from a store are those read from a copy of its events", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;
@@ -432,21 +464,34 @@ TEST_CASE("The guide document is built again only when the line-up or an event c
     /// @brief An event source that counts its reads and may report a revision.
     class CountingEvents final : public GuideEventSource {
     public:
+        /// @brief Makes the source.
+        /// @param store The store.
+        /// @param tells Whether the source reports a revision.
         CountingEvents(const GuideStore& store, bool tells) : store_(store), tells_(tells) {}
+
+        /// @inheritdoc
         [[nodiscard]] std::vector<GuideEvent> events() const override
         {
             ++reads;
             return store_.events();
         }
+
+        /// @inheritdoc
         [[nodiscard]] std::optional<std::uint64_t> content_revision() const noexcept override
         {
             return tells_ ? store_.content_revision() : std::nullopt;
         }
+
+        /// @inheritdoc
         void report_invalid() const noexcept override { store_.report_invalid(); }
+
+        /// @brief The reads of the events.
         mutable unsigned reads = 0;
 
     private:
+        /// @brief The store.
         const GuideStore& store_;
+        /// @brief Whether the source reports a revision.
         bool tells_;
     };
     qvn::testing::RecordingTelemetry telemetry;
@@ -483,19 +528,31 @@ namespace {
 /// @brief Forwards a store and counts the walks over every event, which a reader of one channel must not make.
 class WalkCounting final : public GuideEventSource {
 public:
+    /// @brief Makes the source.
+    /// @param store The store.
     explicit WalkCounting(const GuideStore& store) : store_(store) {}
+
+    /// @inheritdoc
     [[nodiscard]] std::vector<GuideEvent> events() const override { return store_.events(); }
+
+    /// @inheritdoc
     void visit(const std::function<void(const GuideEvent&)>& each) const override
     {
         ++walks;
         store_.visit(each);
     }
+
+    /// @inheritdoc
     void visit_service(const qvn::domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const override { store_.visit_service(service, each); }
+
+    /// @inheritdoc
     void report_invalid() const noexcept override {}
 
+    /// @brief The walks over every event.
     mutable int walks = 0;
 
 private:
+    /// @brief The store.
     const GuideStore& store_;
 };
 

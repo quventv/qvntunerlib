@@ -70,7 +70,9 @@ public:
     [[nodiscard]] std::expected<DevicePassport, TunerError> probe(const TunerDevice& device, std::size_t ordinal) const override;
 
 private:
+    /// @brief Reads the topology.
     const DeviceTopologyReading& reading_;
+    /// @brief Takes the lines.
     Diagnostics& diagnostics_;
 };
 

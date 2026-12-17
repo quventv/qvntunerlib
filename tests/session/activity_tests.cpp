@@ -13,6 +13,9 @@ using qvn::session::ActivitySnapshot;
 
 namespace {
 
+/// @brief Makes a snapshot of an idle session.
+/// @param tuners The number of tuners.
+/// @return The snapshot.
 ActivitySnapshot quiet(std::size_t tuners = 2)
 {
     ActivitySnapshot snapshot;
@@ -20,6 +23,9 @@ ActivitySnapshot quiet(std::size_t tuners = 2)
     return snapshot;
 }
 
+/// @brief Makes a device.
+/// @param state The state.
+/// @return The device.
 Device device(DeviceState state)
 {
     Device made;
@@ -28,6 +34,10 @@ Device device(DeviceState state)
     return made;
 }
 
+/// @brief Takes the one event of a list, as the body asked for.
+/// @tparam Body The body the event must hold.
+/// @param events The events.
+/// @return The body.
 template <class Body>
 Body only(const std::vector<EventBody>& events)
 {

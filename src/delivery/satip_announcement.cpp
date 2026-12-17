@@ -35,12 +35,16 @@ std::optional<SatIpDeviceDescription> SatIpDeviceDescription::make(std::uint32_t
 {
     class CapabilityReader final : public domain::MultiplexVisitor<std::string_view> {
     public:
+        /// @inheritdoc
         std::string_view visit(const domain::TerrestrialMultiplex& multiplex) override
         {
             return multiplex.generation() == domain::TerrestrialGeneration::second ? "DVBT2" : "DVBT";
         }
+        /// @inheritdoc
         std::string_view visit(const domain::CableMultiplex&) override { return "DVBC"; }
+        /// @inheritdoc
         std::string_view visit(const domain::SatelliteMultiplex&) override { return {}; }
+        /// @inheritdoc
         std::string_view visit(const domain::AtscMultiplex&) override { return {}; }
     } reader;
     std::set<std::string_view> capabilities;

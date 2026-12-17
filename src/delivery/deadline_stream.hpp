@@ -92,8 +92,12 @@ public:
     }
 
 private:
+    /// @brief Takes the deadline off when a write ends, whichever way it ends.
     struct Disarm {
+        /// @brief The stream whose deadline is taken off.
         DeadlineStream& stream;
+
+        /// @brief Takes the deadline off and wakes the watcher.
         ~Disarm()
         {
             {
@@ -104,6 +108,8 @@ private:
         }
     };
 
+    /// @brief Waits for a write to be armed and releases the stream when it outlasts its deadline.
+    /// @param stop Ends the watch.
     void watch(const std::stop_token& stop)
     {
         std::unique_lock lock(mutex_);
@@ -122,12 +128,19 @@ private:
         }
     }
 
+    /// @brief The longest one write may take.
     const std::chrono::milliseconds deadline_;
+    /// @brief Guards the stream and the deadline.
     mutable std::mutex mutex_;
+    /// @brief Wakes the watcher when a write begins or ends.
     std::condition_variable_any changed_;
+    /// @brief The stream held, or null once released.
     std::unique_ptr<application::ChannelStream> stream_;
+    /// @brief When the write in flight outlasts the deadline, or nothing when none runs.
     std::optional<std::chrono::steady_clock::time_point> due_;
+    /// @brief Whether the deadline released the stream.
     bool expired_ = false;
+    /// @brief The thread that releases the stream; the last member, so that it is joined first.
     std::jthread watcher_;
 };
 

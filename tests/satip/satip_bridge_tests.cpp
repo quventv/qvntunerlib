@@ -1,9 +1,16 @@
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <optional>
+#include <string_view>
+
 #include <catch2/catch_test_macros.hpp>
-#include "adapters/satip/satip_bridge.hpp"
-#include "adapters/native_signal_wire.hpp"
-#include "adapters/native_handle.hpp"
+
 #include "adapters/bounded_diagnostic.hpp"
+#include "adapters/native_handle.hpp"
+#include "adapters/native_signal_wire.hpp"
+#include "adapters/satip/satip_bridge.hpp"
 #include "application/silent_diagnostics.hpp"
 
 using namespace qvn::adapters;

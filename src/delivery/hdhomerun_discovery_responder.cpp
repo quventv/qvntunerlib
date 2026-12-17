@@ -10,7 +10,9 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief How long a receive waits before it looks for a request to stop.
 constexpr int stop_check_milliseconds = 200;
+/// @brief The failures in a row that end the work.
 constexpr unsigned most_failures_in_a_row = 5;
 
 } // namespace

@@ -8,16 +8,20 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
 
+#include "../support/logo_images.hpp"
 #include "application/logo_archive.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "host/file_logo_storage.hpp"
-#include "../support/logo_images.hpp"
 #include "scratch_path.hpp"
 
 namespace {
@@ -27,30 +31,51 @@ namespace fs = std::filesystem;
 using application::LogoError;
 using application::LogoKind;
 
+/// @brief Makes a PNG image.
+/// @param size The size in bytes.
+/// @return The bytes.
 std::vector<std::byte> png(std::size_t size = 32) { return qvn::testing::logo_image(qvn::testing::LogoImage::png, size, 0x33); }
+/// @brief Makes a WebP image.
+/// @param size The size in bytes.
+/// @return The bytes.
 std::vector<std::byte> webp(std::size_t size = 32) { return qvn::testing::logo_image(qvn::testing::LogoImage::webp, size, 0x33); }
 
+/// @brief Names a service of the test network.
+/// @param number The service identifier.
+/// @return The identity.
 domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
 
+/// @brief A data folder of its own, a log it keeps and the storage over it.
 class LogoFolder final {
 public:
+    /// @brief Makes the data folder.
     LogoFolder() : data(qvn::testing::ScratchPath("qvn-logos").path()),
         logger(std::make_shared<spdlog::logger>("logos", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages)))
     {
         if (!fs::create_directory(data)) { throw std::runtime_error("cannot create the data folder of the fixture"); }
     }
+    /// @brief Removes the data folder.
     ~LogoFolder()
     {
         std::error_code ignored;
         fs::remove_all(data, ignored);
     }
+    /// @brief Opens the storage.
+    /// @return The storage.
     [[nodiscard]] std::unique_ptr<host::FileLogoStorage> storage() const { return std::make_unique<host::FileLogoStorage>(data, logger); }
+    /// @brief Gets the folder of the logos.
+    /// @return The path.
     [[nodiscard]] fs::path folder() const { return data / host::FileLogoStorage::folder_name; }
+    /// @brief Writes a file into the folder of the logos.
+    /// @param name The name of the file.
+    /// @param bytes The bytes.
     void put(const std::string& name, const std::vector<std::byte>& bytes) const
     {
         fs::create_directories(folder());
         std::ofstream(folder() / name, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }
+    /// @brief Lists the names in the folder of the logos.
+    /// @return The names.
     [[nodiscard]] std::set<std::string> names() const
     {
         std::set<std::string> found;
@@ -59,8 +84,11 @@ public:
         return found;
     }
 
+    /// @brief The data folder.
     fs::path data;
+    /// @brief The lines the logger wrote.
     std::ostringstream messages;
+    /// @brief The logger of the storage.
     std::shared_ptr<spdlog::logger> logger;
 };
 

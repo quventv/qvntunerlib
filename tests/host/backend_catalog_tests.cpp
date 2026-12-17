@@ -6,8 +6,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "host/built_in_backends.hpp"
 #include "../support/quiet_logger.hpp"
+#include "host/built_in_backends.hpp"
 #include "precondition_trap.hpp"
 #include "qvntuner/catalog.hpp"
 
@@ -16,6 +16,9 @@ using qvntuner::Error;
 
 namespace {
 
+/// @brief Makes options that name a backend.
+/// @param backend The name.
+/// @return The options.
 qvntuner::Options options_for(std::string backend)
 {
     qvntuner::Options options;

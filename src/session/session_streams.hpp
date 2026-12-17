@@ -1,6 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 
 #include "application/lineup.hpp"
@@ -66,11 +68,17 @@ struct SessionStreams {
     /// @brief Ends every stream a viewer holds, so that each read gives the end of its source.
     void close_streams() noexcept { registry->close_all(); }
 
+    /// @brief Opens the channels for viewers and holds the recordings.
     application::TunedChannelStreams streams;
+    /// @brief The packet identifiers of the teletext of each channel, read from the line-up.
     application::teletext::LineupTeletextPids teletext_pids;
+    /// @brief Takes the reports of the teletext sessions.
     application::teletext::TeletextReportLog teletext_reports;
+    /// @brief The teletext sessions, one for each channel in use.
     application::teletext::TeletextSessions teletext;
+    /// @brief The subscriptions to teletext.
     TeletextSubscriptions teletext_subscriptions;
+    /// @brief Ends every stream when the session goes.
     std::shared_ptr<StreamRegistry> registry = std::make_shared<StreamRegistry>();
 };
 

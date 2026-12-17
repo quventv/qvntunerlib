@@ -44,15 +44,34 @@ public:
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief Serves a request for a passport.
+    /// @param request The request.
+    /// @param response The answer.
     void serve(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Finds the device at a position, writing the refusal when there is none.
+    /// @param ordinal The position.
+    /// @param response The answer, which receives the refusal.
+    /// @return The device, or nothing.
     [[nodiscard]] std::optional<application::LocatedDevice> find_device(std::size_t ordinal, httplib::Response& response) const;
+
+    /// @brief Probes a device and writes its passport, or the refusal.
+    /// @param ordinal The position.
+    /// @param device The device.
+    /// @param response The answer.
     void answer_passport(std::size_t ordinal, const application::LocatedDevice& device, httplib::Response& response) const;
 
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The views made over an inventory, when the group was made over one.
     std::unique_ptr<application::InventoryViews> owned_views_;
+    /// @brief The devices with their positions and states.
     const application::DeviceViews& views_;
+    /// @brief Reads the passport of a device.
     const application::DeviceCapabilityProbe& probe_;
+    /// @brief Matches the path of the route.
     std::regex capabilities_;
+    /// @brief Limits the probes in progress.
     mutable SeatLimit probes_;
 };
 

@@ -13,11 +13,15 @@ namespace qvntuner {
 
 /// @brief Holds the opener of the build, which holds its catalogue.
 struct BackendCatalog::State {
+    /// @brief Holds the catalogue the opener opens sessions from.
+    /// @param catalogue The catalogue of the backends.
+    /// @param satip_frontends The maker of the SAT>IP frontends, or null.
     State(qvn::session::BackendCatalogue catalogue, std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends)
         : opener(std::move(catalogue), std::move(satip_frontends)) {}
+
+    /// @brief Opens the sessions.
     qvn::host::SessionOpener opener;
 };
-
 
 BackendCatalog::BackendCatalog()
 {

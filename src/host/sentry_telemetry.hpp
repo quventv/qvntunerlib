@@ -25,14 +25,23 @@ public:
     [[nodiscard]] static std::expected<std::unique_ptr<SentryTelemetry>, std::string> open(std::string_view dsn,
         std::filesystem::path database, bool temporary, sentry_transport_t* transport = nullptr);
 
+    /// @brief Closes the session and removes a temporary state directory.
     ~SentryTelemetry() override;
+
     /// @inheritdoc
     void report(application::TelemetryLevel level, std::string_view site, std::string_view message) override;
 
 private:
+    /// @brief Holds the state directory before the SDK starts.
+    /// @param database The state directory.
+    /// @param temporary Whether the directory is removed at the end.
     SentryTelemetry(std::filesystem::path database, bool temporary);
+
+    /// @brief The state directory of the SDK.
     std::filesystem::path database_;
+    /// @brief Whether the directory is removed at the end.
     bool temporary_;
+    /// @brief Whether the SDK started and is to be closed.
     bool initialized_ = false;
 };
 
@@ -42,12 +51,16 @@ public:
     /// @brief Takes the running telemetry session.
     /// @param telemetry The session owned by the sink.
     explicit SentryLogSink(std::unique_ptr<application::Telemetry> telemetry);
+
 protected:
     /// @inheritdoc
     void sink_it_(const spdlog::details::log_msg& message) override;
+
     /// @inheritdoc
     void flush_() override;
+
 private:
+    /// @brief The session the records are reported to.
     std::unique_ptr<application::Telemetry> telemetry_;
 };
 

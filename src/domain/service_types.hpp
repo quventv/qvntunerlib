@@ -32,12 +32,15 @@ public:
     }
 
 private:
+    /// @brief One service type with what it means.
     struct Row {
+        /// @brief The type.
         std::uint8_t type;
+        /// @brief What it means.
         ServiceTypeMeaning meaning;
     };
 
-    // Television types 0x01, 0x04-0x06, 0x0B and 0x1F state no size.
+    /// @brief The types the library classifies; the television types 0x01, 0x04 to 0x06, 0x0B and 0x1F state no size.
     static constexpr std::array rows{
         Row{0x01, {ServiceKind::television, std::nullopt}}, Row{0x02, {ServiceKind::radio, std::nullopt}},
         Row{0x03, {ServiceKind::data, std::nullopt}}, Row{0x04, {ServiceKind::television, std::nullopt}},

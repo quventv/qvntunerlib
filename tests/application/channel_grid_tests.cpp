@@ -1,8 +1,10 @@
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "application/channel_grid.hpp"
 #include "application/grid_band_plans.hpp"
@@ -15,9 +17,14 @@ using application::ChannelGrid;
 
 namespace {
 
+/// @brief The highest frequency a grid admits.
 constexpr std::uint64_t highest = domain::Frequency::highest_hertz;
+/// @brief The lowest frequency a grid admits.
 constexpr std::uint64_t lowest = domain::Frequency::lowest_hertz;
 
+/// @brief Makes a grid from blocks.
+/// @param blocks The blocks.
+/// @return The grid, or the refusal.
 std::expected<ChannelGrid, BandPlanError> grid_of(std::vector<ChannelBlock> blocks)
 {
     return ChannelGrid::make(blocks);

@@ -72,7 +72,9 @@ public:
     }
 
 private:
+    /// @brief Guards the paths.
     std::mutex mutex_;
+    /// @brief The paths taken.
     std::vector<std::filesystem::path> paths_;
 };
 
@@ -97,6 +99,10 @@ public:
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
 
 private:
+    /// @brief Makes a name no other path of the process or of another process has.
+    /// @param stem The start of the name.
+    /// @param extension The end of the name.
+    /// @return The name.
     [[nodiscard]] static std::string name(std::string_view stem, std::string_view extension)
     {
         static const unsigned process = std::random_device{}();
@@ -105,6 +111,7 @@ private:
                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + std::string(extension);
     }
 
+    /// @brief The path.
     std::filesystem::path path_;
 };
 

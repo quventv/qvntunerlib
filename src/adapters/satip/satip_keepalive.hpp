@@ -20,6 +20,7 @@ public:
     }
 
     /// @brief Gets the time between two OPTIONS requests.
+    /// @return Half the timeout, at least one second.
     [[nodiscard]] constexpr std::chrono::seconds period() const noexcept { return period_; }
 
 private:

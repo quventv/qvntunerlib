@@ -1,5 +1,7 @@
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -11,20 +13,25 @@ using namespace qvn::domain;
 
 namespace {
 
+/// @brief Describes a multiplex by its kind and what that kind owns.
 class Describe final : public MultiplexVisitor<std::string> {
 public:
+    /// @inheritdoc
     std::string visit(const TerrestrialMultiplex& multiplex) override
     {
         return "terrestrial " + std::to_string(multiplex.bandwidth_hertz()) + (multiplex.plp() ? " plp " + std::to_string(multiplex.plp()->value()) : "");
     }
 
+    /// @inheritdoc
     std::string visit(const CableMultiplex& multiplex) override { return "cable " + std::to_string(multiplex.symbol_rate()); }
 
+    /// @inheritdoc
     std::string visit(const SatelliteMultiplex& multiplex) override
     {
         return std::string(multiplex.generation() == SatelliteGeneration::second ? "satellite2 " : "satellite ") + std::to_string(multiplex.symbol_rate());
     }
 
+    /// @inheritdoc
     std::string visit(const AtscMultiplex& multiplex) override { return "atsc " + std::to_string(multiplex.frequency().hertz()); }
 };
 
@@ -58,6 +65,7 @@ TEST_CASE("A first-generation multiplex names no pipe, and pipe zero is a pipe",
     CHECK_FALSE(TerrestrialMultiplex(carrier, 8'000'000, std::nullopt).plp().has_value());
     CHECK(TerrestrialMultiplex(carrier, 8'000'000, Plp::from(0).value()).plp().has_value());
 }
+
 TEST_CASE("A second-generation terrestrial carrier need not select a pipe", "[domain][multiplex]")
 {
     const auto carrier = Frequency::from_hertz(498'000'000).value();
@@ -73,10 +81,15 @@ TEST_CASE("A second-generation terrestrial carrier need not select a pipe", "[do
 
 TEST_CASE("An incomplete multiplex implementation refuses a missing visitor dispatch", "[domain][multiplex]")
 {
+    /// @brief A multiplex that does not dispatch to a visitor.
     class IncompleteMultiplex final : public Multiplex {
     public:
+        /// @brief Makes a multiplex.
+        /// @param frequency The carrier.
         explicit IncompleteMultiplex(Frequency frequency) : Multiplex(frequency) {}
+
     private:
+        /// @inheritdoc
         void dispatch_to(const DispatchBase&) const override {}
     } invalid(Frequency::from_hertz(546000000).value());
     Describe visitor;
@@ -85,11 +98,16 @@ TEST_CASE("An incomplete multiplex implementation refuses a missing visitor disp
 
 namespace {
 
+/// @brief Answers with a value that cannot be copied.
 class Boxing final : public MultiplexVisitor<std::unique_ptr<std::uint64_t>> {
 public:
+    /// @inheritdoc
     std::unique_ptr<std::uint64_t> visit(const TerrestrialMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.bandwidth_hertz()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint64_t> visit(const CableMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.symbol_rate()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint64_t> visit(const SatelliteMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.symbol_rate()); }
+    /// @inheritdoc
     std::unique_ptr<std::uint64_t> visit(const AtscMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.frequency().hertz()); }
 };
 

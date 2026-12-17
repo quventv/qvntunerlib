@@ -42,9 +42,14 @@ namespace {
 /// @brief Carries the lines of the library to the sink of the caller.
 class LogSinkRelay final : public spdlog::sinks::base_sink<std::mutex> {
 public:
+    /// @brief Makes the relay.
+    /// @param target The sink of the caller.
     explicit LogSinkRelay(std::shared_ptr<qvntuner::LogSink> target) noexcept : sink_(std::move(target)) {}
 
 private:
+    /// @brief Gets the level of the caller's sink for a level of the logger.
+    /// @param level The level of the logger.
+    /// @return The level.
     [[nodiscard]] static qvntuner::LogSink::Level level_of(spdlog::level::level_enum level) noexcept
     {
         using Level = qvntuner::LogSink::Level;
@@ -62,12 +67,15 @@ private:
         std::unreachable();
     }
 
+    /// @inheritdoc
     void sink_it_(const spdlog::details::log_msg& message) override
     {
         sink_->write(level_of(message.level), std::string_view(message.payload.data(), message.payload.size()));
     }
+    /// @inheritdoc
     void flush_() override {}
 
+    /// @brief The sink of the caller.
     std::shared_ptr<qvntuner::LogSink> sink_;
 };
 
@@ -99,7 +107,9 @@ struct LinePort {
     {
     }
 
+    /// @brief Takes the warnings and the errors.
     LoggerTelemetry telemetry;
+    /// @brief Takes the lines of the session.
     LoggerDiagnostics diagnostics;
 };
 

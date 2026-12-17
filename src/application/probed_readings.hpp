@@ -30,7 +30,9 @@ public:
     }
 
 private:
+    /// @brief What the tuners measure.
     const SignalReadings& readings_;
+    /// @brief The probe that is kept alive.
     SignalProbe& probe_;
 };
 

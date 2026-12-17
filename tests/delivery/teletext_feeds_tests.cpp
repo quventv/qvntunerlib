@@ -1,8 +1,12 @@
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <variant>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../application/teletext_page_builder.hpp"
 #include "../support/manual_steady_clock.hpp"
@@ -18,10 +22,18 @@ using application::teletext::TeletextPageCache;
 
 namespace {
 
+/// @brief Makes the pages.
 const testing::TeletextPageBuilder build{};
+/// @brief The clock of the feeds that read the real time.
 const application::SystemSteadyClock system_clock;
 
 /// @brief Makes a page of a magazine and number, with a sub-code, a time stamp and boxed text of one row when asked.
+/// @param magazine The magazine.
+/// @param number The page number.
+/// @param subcode The sub-code.
+/// @param pts The time stamp, or none.
+/// @param text The boxed text of the row 20.
+/// @return The page.
 TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t subcode, std::optional<std::uint64_t> pts = std::nullopt,
     const std::string& text = {})
 {
@@ -37,12 +49,18 @@ TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t s
     return page;
 }
 
+/// @brief Tells whether a text holds a part.
+/// @param text The text.
+/// @param part The part.
+/// @return `true` if it does; otherwise `false`.
 bool contains(const std::string& text, const std::string& part)
 {
     return text.contains(part);
 }
 
 /// @brief Gets the events a step gives, empty for an idle step.
+/// @param outcome The step.
+/// @return The text.
 std::string text_of(const delivery::FeedOutcome& outcome)
 {
     return std::visit(
@@ -56,8 +74,14 @@ std::string text_of(const delivery::FeedOutcome& outcome)
         outcome);
 }
 
+/// @brief Tells whether a step is idle.
+/// @param outcome The step.
+/// @return `true` if it is; otherwise `false`.
 bool is_idle(const delivery::FeedOutcome& outcome) { return std::holds_alternative<delivery::FeedIdle>(outcome); }
 
+/// @brief Tells whether a step ends the feed.
+/// @param outcome The step.
+/// @return `true` if it does; otherwise `false`.
 bool is_end(const delivery::FeedOutcome& outcome) { return std::holds_alternative<delivery::FeedEnd>(outcome); }
 
 } // namespace

@@ -50,6 +50,7 @@ public:
     [[nodiscard]] const std::map<std::uint16_t, std::shared_ptr<const ts::PMT>>& programmes() const noexcept { return programmes_; }
 
 private:
+    /// @inheritdoc
     void handleTable(ts::SectionDemux& demux, const ts::BinaryTable& table) override;
 
     /// @brief Takes a programme association table: forgets the maps of services it drops or moves and listens to the new maps.

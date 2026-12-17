@@ -16,6 +16,7 @@ namespace {
 /// @brief Serves SAT>IP over LIVE555: the RTSP frontend, the description of the device and its announcement.
 class LiveSatIpService final : public SatIpService {
 public:
+    /// @inheritdoc
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
         if (!options.satip.has_value()) { return {}; }
@@ -39,6 +40,11 @@ public:
     }
 
 private:
+    /// @brief Announces the device on the network.
+    /// @param roles The roles of the session.
+    /// @param options The options of the server.
+    /// @param description The description of the device.
+    /// @param http_port The port of the description.
     void announce(const qvn::session::Roles& roles, const ServerOptions& options, const qvn::delivery::SatIpDeviceDescription& description,
         std::uint16_t http_port)
     {
@@ -46,9 +52,13 @@ private:
         if (!announcement_->started()) { roles.diagnostics->warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
     }
 
+    /// @brief The RTSP frontend.
     std::unique_ptr<qvn::application::ListenerLifecycle> frontend_;
+    /// @brief The description of the device.
     std::optional<qvn::delivery::SatIpDeviceDescription> description_;
+    /// @brief Serves the description.
     std::unique_ptr<qvn::delivery::SatIpDescriptionFrontend> description_frontend_;
+    /// @brief The announcement of the device on the network.
     std::optional<qvn::delivery::SatIpAnnouncement> announcement_;
 };
 

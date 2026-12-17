@@ -10,8 +10,8 @@
 #include <string_view>
 #include <vector>
 
-#include "qvntuner/logo.hpp"
 #include "qvntuner/devices.hpp"
+#include "qvntuner/logo.hpp"
 #include "qvntuner/service.hpp"
 
 namespace qvntuner {

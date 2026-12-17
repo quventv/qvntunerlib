@@ -1,8 +1,10 @@
 #include <array>
 #include <deque>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -20,11 +22,19 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
+/// @brief Makes the key of a terrestrial multiplex.
+/// @param hertz The frequency.
+/// @return The key.
 MultiplexKey key(std::uint64_t hertz)
 {
     return MultiplexKeyReader().read(TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt));
 }
 
+/// @brief Makes a scanned service.
+/// @param stream The transport stream.
+/// @param id The service identifier.
+/// @param lcn The logical channel number.
+/// @return The service.
 ScannedService service(std::uint16_t stream, std::uint16_t id, int lcn)
 {
     return ScannedService{1, stream, ServiceId(id), Lcn::from(lcn).value(), "service"};
@@ -33,6 +43,8 @@ ScannedService service(std::uint16_t stream, std::uint16_t id, int lcn)
 /// @brief Owns carriers and exposes their addresses.
 class Carriers final {
 public:
+    /// @brief Makes the carriers.
+    /// @param hertz The frequencies.
     Carriers(std::initializer_list<std::uint64_t> hertz)
     {
         for (const std::uint64_t each : hertz) {
@@ -43,20 +55,29 @@ public:
         }
     }
 
+    /// @brief Gets the addresses of the carriers.
+    /// @return The addresses.
     [[nodiscard]] std::span<const qvn::domain::Multiplex* const> span() const { return asked_; }
 
 private:
+    /// @brief The carriers.
     std::deque<qvn::domain::TerrestrialMultiplex> owned_;
+    /// @brief Their addresses.
     std::vector<const qvn::domain::Multiplex*> asked_;
 };
 
 /// @brief Answers tuning requests from a script.
 class ScriptedTuner final : public Tuner {
 public:
+    /// @brief What a tune is answered with: a failure, or the services the carrier holds.
     using Answer = std::variant<TunerError, std::vector<ScannedService>>;
 
+    /// @brief Sets the answers of a carrier, in turn; the last one stays.
+    /// @param hertz The frequency.
+    /// @param answers The answers.
     void on(std::uint64_t hertz, std::deque<Answer> answers) { script_[hertz] = std::move(answers); }
 
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver*) override
     {
         tunes.push_back(multiplex.frequency().hertz());
@@ -71,22 +92,31 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         return std::get<std::vector<ScannedService>>(current_);
     }
 
+    /// @brief The frequencies tuned, in order.
     std::vector<std::uint64_t> tunes;
 
 private:
+    /// @brief The answers of each carrier.
     std::map<std::uint64_t, std::deque<Answer>> script_;
+    /// @brief The answer of the last tune.
     Answer current_ = TunerError::no_signal;
 };
 
+/// @brief What a case needs to scan: the numbering, the use case and a tuner.
 struct Rig {
+    /// @brief Numbers the channels.
     ChannelNumbering numbering;
+    /// @brief The waits made for a busy tuner.
     int waits = 0;
+    /// @brief The use case under test.
     ScanUseCase use_case{numbering, [this] { ++waits; }};
+    /// @brief The tuner.
     ScriptedTuner tuner;
 };
 
@@ -212,6 +242,7 @@ TEST_CASE("Every tuner failure is read back from its code, and only the unnamed 
     static_assert(!tuner_error_of("tuner.busy "));
     static_assert(!tuner_error_of("TUNER.BUSY"));
 }
+
 TEST_CASE("Each service of a scan names the multiplex it was read from", "[application][scan]")
 {
     Rig rig;
@@ -250,15 +281,23 @@ TEST_CASE("The numbered occurrence retains its own carrier even if another frequ
 
 namespace {
 
+/// @brief Makes a terrestrial carrier.
+/// @param hertz The frequency.
+/// @param generation The generation.
+/// @return The carrier.
 std::shared_ptr<const qvn::domain::Multiplex> terrestrial(std::uint64_t hertz, qvn::domain::TerrestrialGeneration generation)
 {
     return std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt, generation);
 }
 
+/// @brief A tuner that locks only a carrier of one generation.
 class GenerationTuner final : public Tuner {
 public:
+    /// @brief Makes the tuner.
+    /// @param accepted The generation it locks.
     explicit GenerationTuner(qvn::domain::TerrestrialGeneration accepted) : accepted_(accepted) {}
 
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux, qvn::application::ScanSignalObserver*) override
     {
         const auto identity = MultiplexKeyReader().read(mux);
@@ -270,23 +309,31 @@ public:
         return generation == accepted_ ? std::expected<void, TunerError>{} : std::unexpected(TunerError::no_signal);
     }
 
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         auto scanned = service(static_cast<std::uint16_t>(frequency_ / 1'000'000), 1, 1);
         return std::vector{scanned};
     }
 
+    /// @brief The carriers asked, in order.
     std::vector<MultiplexKey> asked;
+    /// @brief The frequency at which the tuner is unplugged.
     std::optional<std::uint64_t> unplug_at;
+    /// @brief Runs on each tune.
     std::function<void()> on_tune;
 
 private:
+    /// @brief The generation it locks.
     qvn::domain::TerrestrialGeneration accepted_;
+    /// @brief The frequency tuned.
     std::uint64_t frequency_ = 0;
 };
 
+/// @brief A tuner that tells the carrier it locked and the carriers its network announces.
 class DiscoveringTuner final : public Tuner, public CarrierDiscovery {
 public:
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux, qvn::application::ScanSignalObserver*) override
     {
         asked.push_back(MultiplexKeyReader().read(mux));
@@ -294,28 +341,38 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         if (service_refusal) { return std::unexpected(*service_refusal); }
         return std::vector{service(static_cast<std::uint16_t>(current->frequency().hertz() / 1'000'000), 1, 1)};
     }
+    /// @inheritdoc
     std::shared_ptr<const qvn::domain::Multiplex> actual_carrier() const override
     {
         if (refuse_discovery) { throw 7; }
         return reported ? reported : current;
     }
+
+    /// @inheritdoc
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discovered_carriers() const override
     {
         return asked.size() == 1 ? discoveries : std::vector<std::shared_ptr<const qvn::domain::Multiplex>>{};
     }
 
+    /// @brief The carriers asked, in order.
     std::vector<MultiplexKey> asked;
+    /// @brief The carriers the network announces.
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discoveries;
+    /// @brief The carrier reported instead of the one tuned, or none.
     std::shared_ptr<const qvn::domain::Multiplex> reported;
+    /// @brief Whether reading the actual carrier throws.
     bool refuse_discovery = false;
+    /// @brief The refusal the services read answers with, or none.
     std::optional<TunerError> service_refusal;
 
 private:
+    /// @brief The carrier tuned.
     std::shared_ptr<const qvn::domain::Multiplex> current;
 };
 
@@ -492,9 +549,13 @@ TEST_CASE("A cancelled tune or service read interrupts without creating a scan f
     CHECK(tune.services.empty());
     CHECK(rig.tuner.tunes.size() == 1);
 
+    /// @brief A tuner whose read of the services is cancelled.
     class CancelledRead final : public Tuner {
     public:
+        /// @inheritdoc
         std::expected<void, TunerError> tune(const qvn::domain::Multiplex&, qvn::application::ScanSignalObserver*) override { return {}; }
+
+        /// @inheritdoc
         std::expected<std::vector<ScannedService>, TunerError> read_services() override
         { return std::unexpected(TunerError::cancelled); }
     } reader;
@@ -526,10 +587,17 @@ TEST_CASE("Explicit stop leaves only genuine issues and does not consume a pendi
 
 TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed checkpoint", "[application][scan][cancel]")
 {
+    /// @brief The step that is cancelled.
     enum class Phase { tune, read };
+
+    /// @brief A tuner that is cancelled at the second carrier.
     class InterruptedTuner final : public Tuner {
     public:
+        /// @brief Makes the tuner.
+        /// @param phase The step that is cancelled.
         explicit InterruptedTuner(Phase phase) : phase_(phase) {}
+
+        /// @inheritdoc
         std::expected<void, TunerError> tune(const qvn::domain::Multiplex&, ScanSignalObserver*) override
         {
             if (++asked == 2 && phase_ == Phase::tune) {
@@ -538,6 +606,8 @@ TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed ch
             }
             return {};
         }
+
+        /// @inheritdoc
         std::expected<std::vector<ScannedService>, TunerError> read_services() override
         {
             if (asked == 2 && phase_ == Phase::read) {
@@ -546,9 +616,13 @@ TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed ch
             }
             return std::vector{service(1, 1, 1)};
         }
+        /// @brief The carriers asked.
         unsigned asked = 0;
+        /// @brief Whether the stop was requested.
         bool stopped = false;
+
     private:
+        /// @brief The step that is cancelled.
         Phase phase_;
     };
     for (const auto phase : {Phase::tune, Phase::read}) {

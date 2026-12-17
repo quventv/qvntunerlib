@@ -16,6 +16,7 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief The table compiled into the library: the plans a scan may ask when none is given.
 constexpr std::string_view embedded_table = R"(europe terrestrial 177500000/7000000*8 474000000/8000000*28 title=Europe,_DVB-T_and_DVB-T2 countries=AD,AL,AT,BA,BE,BG,CH,CY,CZ,DE,DK,EE,ES,FI,FR,GR,HR,HU,IE,IS,IT,LI,LT,LU,LV,MC,ME,MK,MT,NL,NO,PL,PT,RO,RS,SE,SI,SK,SM
 uk terrestrial 474000000/8000000*28 title=United_Kingdom,_DVB-T_and_DVB-T2 countries=GB
 france terrestrial 474000000/8000000*28 title=France,_DVB-T_and_DVB-T2 countries=FR
@@ -110,9 +111,11 @@ private:
     }
 };
 
+/// @brief The kinds a table line may name.
 const TerrestrialKind terrestrial_kind;
 const AtscKind atsc_kind;
 const CableKind cable_kind;
+/// @brief The kinds in the order the registry lists them.
 const std::array<const PlanKind*, 3> plan_kinds{&terrestrial_kind, &atsc_kind, &cable_kind};
 
 /// @brief Determines whether a text is a valid plan name.
@@ -175,7 +178,9 @@ std::expected<PlanDescription, BandPlanError> description_of(std::string_view na
 
 /// @brief What a table line makes: the plan and what the line says of it.
 struct ParsedPlan {
+    /// @brief The plan.
     std::shared_ptr<const CarrierPlan> plan;
+    /// @brief What the line says of it.
     PlanDescription description;
 };
 

@@ -1,30 +1,65 @@
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/formatter.h>
 #include <spdlog/logger.h>
-#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/sinks/base_sink.h>
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/sinks/rotating_file_sink.h>
 
-#include "scratch_path.hpp"
-#include "host/repeat_log_sink.hpp"
-#include "host/logger_telemetry.hpp"
 #include "application/log_failure_counter.hpp"
+#include "host/logger_telemetry.hpp"
+#include "host/repeat_log_sink.hpp"
+#include "scratch_path.hpp"
 
 using qvn::host::RepeatGate;
 using qvn::host::RepeatLogSink;
 using spdlog::details::log_msg;
 using namespace std::chrono_literals;
+
+namespace {
+
+/// @brief A sink whose every write throws, and every flush when it is given a thrower for it.
+class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    /// @brief Takes what a write and a flush do.
+    /// @param on_write Throws from a write.
+    /// @param on_flush Throws from a flush; empty for a flush that succeeds.
+    explicit ThrowingSink(std::function<void()> on_write, std::function<void()> on_flush = {})
+        : on_write_(std::move(on_write)), on_flush_(std::move(on_flush))
+    {
+    }
+
+private:
+    /// @inheritdoc
+    void sink_it_(const log_msg&) override { on_write_(); }
+    /// @inheritdoc
+    void flush_() override
+    {
+        if (on_flush_) { on_flush_(); }
+    }
+
+    /// @brief Throws from a write.
+    std::function<void()> on_write_;
+    /// @brief Throws from a flush, or is empty.
+    std::function<void()> on_flush_;
+};
+
+} // namespace
 
 TEST_CASE("Repeat allowances are independent by source and severity and monotonic", "[host][logging]")
 {
@@ -167,12 +202,8 @@ TEST_CASE("Renewed source windows report their suppressed messages exactly once"
 
 TEST_CASE("Logger failures increment the counter without propagating and it saturates under replay", "[host][logging]")
 {
-    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
-        void sink_it_(const log_msg&) override { throw std::runtime_error("fixture confidential diagnostic"); }
-        void flush_() override {}
-    };
     qvn::application::LogFailureCounter<> counter;
-    spdlog::logger logger("failure-fixture", std::make_shared<ThrowingSink>());
+    spdlog::logger logger("failure-fixture", std::make_shared<ThrowingSink>([] { throw std::runtime_error("fixture confidential diagnostic"); }));
     logger.set_error_handler([&](const std::string&) noexcept { counter.record(); });
     CHECK_NOTHROW(logger.warn("one failed sink"));
     CHECK(counter.value() == 1);
@@ -191,12 +222,8 @@ TEST_CASE("Logger failures increment the counter without propagating and it satu
 
 TEST_CASE("Application telemetry contains an exception escaping the logger", "[host][logging]")
 {
-    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
-        void sink_it_(const log_msg&) override { throw 7; }
-        void flush_() override {}
-    };
     auto counter = std::make_shared<qvn::application::LogFailureCounter<>>();
-    auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<ThrowingSink>());
+    auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<ThrowingSink>([] { throw 7; }));
     logger->set_error_handler([](const std::string&) noexcept {});
     CHECK_THROWS_AS(qvn::host::LoggerTelemetry(nullptr, counter), std::invalid_argument);
     CHECK_THROWS_AS(qvn::host::LoggerTelemetry(logger, nullptr), std::invalid_argument);
@@ -207,13 +234,9 @@ TEST_CASE("Application telemetry contains an exception escaping the logger", "[h
 
 TEST_CASE("A failed log output does not suppress other configured outputs", "[host][logging]")
 {
-    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
-        void sink_it_(const log_msg&) override { throw std::runtime_error("fixture"); }
-        void flush_() override { throw std::runtime_error("fixture flush"); }
-    };
     std::ostringstream output;
     auto surviving = std::make_shared<spdlog::sinks::ostream_sink_mt>(output);
-    auto failed = std::make_shared<ThrowingSink>();
+    auto failed = std::make_shared<ThrowingSink>([] { throw std::runtime_error("fixture"); }, [] { throw std::runtime_error("fixture flush"); });
     auto capped = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{failed, surviving});
     spdlog::logger logger("fixture", capped);
     qvn::application::LogFailureCounter<> failures;

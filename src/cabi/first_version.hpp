@@ -194,4 +194,5 @@ static_assert(FirstVersion<qvn_component_selector>::size == end_after<qvn_compon
 static_assert(FirstVersion<qvn_open_options>::size == end_after<qvn_open_options>(offsetof(qvn_open_options, selectors), sizeof(qvn_open_options::selectors)));
 static_assert(FirstVersion<qvn_server_options>::size == end_after<qvn_server_options>(offsetof(qvn_server_options, discovery_address), sizeof(qvn_server_options::discovery_address)));
 static_assert(FirstVersion<qvn_event_callbacks>::size == end_after<qvn_event_callbacks>(offsetof(qvn_event_callbacks, on_ended), sizeof(qvn_event_callbacks::on_ended)));
+
 } // namespace qvn::cabi

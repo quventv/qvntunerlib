@@ -50,6 +50,7 @@ public:
     void reset() noexcept;
 
 private:
+    /// @brief Takes the whole sections out of the bytes held, and drops what is malformed.
     void extract();
 
     /// @brief Writes the line of a refusal: a warning the first time since a whole section, a debug line after.
@@ -68,13 +69,21 @@ private:
         }
     }
 
+    /// @brief The table the reader takes.
     std::uint8_t table_id_;
+    /// @brief What the table is called in the lines.
     std::string_view name_;
+    /// @brief Takes the lines.
     std::shared_ptr<Diagnostics> diagnostics_;
+    /// @brief The bytes of the section in progress.
     std::vector<std::uint8_t> pending_;
+    /// @brief The whole sections the last packet completed, one after the other.
     std::vector<std::uint8_t> done_;
+    /// @brief Where each section of `done_` ends.
     std::vector<std::size_t> ends_;
+    /// @brief The continuity counter of the last packet.
     std::optional<std::uint8_t> last_counter_;
+    /// @brief Whether a refusal was written since the last whole section.
     bool damaged_ = false;
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
-// Shared IPv4 socket declarations.
+/// @file
+/// @brief Declares the IPv4 datagram socket and the addresses the frontends share.
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -31,6 +32,7 @@ public:
 
     /// @brief Closes the socket.
     ~UdpSocket();
+
     UdpSocket(const UdpSocket&) = delete;
     UdpSocket& operator=(const UdpSocket&) = delete;
 
@@ -85,15 +87,25 @@ private:
         shared,
     };
 
+    /// @brief Binds the socket.
+    /// @param host The IPv4 address in dotted form.
+    /// @param port The port, 0 for one the system picks.
+    /// @param ownership Whether other sockets of the machine may bind the same port.
+    /// @return The port bound, or nothing.
     [[nodiscard]] std::optional<std::uint16_t> bind_as(const std::string& host, std::uint16_t port, Ownership ownership) noexcept;
 
 #if defined(_WIN32)
+    /// @brief The type of a socket.
     using Handle = SOCKET;
+    /// @brief The value of no socket.
     static constexpr Handle none = INVALID_SOCKET;
 #else
+    /// @brief The type of a socket.
     using Handle = int;
+    /// @brief The value of no socket.
     static constexpr Handle none = -1;
 #endif
+    /// @brief The socket, or `none`.
     Handle handle_ = none;
 };
 

@@ -29,15 +29,19 @@ namespace {
 /// @brief Names a fixed list of carriers.
 class FixedCarriers final : public CarrierSource {
 public:
+    /// @brief Makes the list.
+    /// @param count The number of carriers.
     explicit FixedCarriers(unsigned count)
     {
         for (unsigned at = 0; at < count; ++at) {
             carriers_.push_back(std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(474'000'000 + at * 8'000'000ull).value(), 8'000'000u, std::nullopt));
         }
     }
+    /// @inheritdoc
     [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> carriers() const override { return {carriers_.begin(), carriers_.end()}; }
 
 private:
+    /// @brief The carriers.
     std::vector<std::shared_ptr<const domain::Multiplex>> carriers_;
 };
 
@@ -50,36 +54,63 @@ struct Record {
         return started.size();
     }
 
+    /// @brief Guards `started`.
     std::mutex mutex;
+    /// @brief The frequencies started, in order.
     std::vector<std::uint64_t> started;
+    /// @brief The streams stopped.
     std::atomic<unsigned> stopped{0};
+    /// @brief The leases held now.
     std::atomic<unsigned> live_leases{0};
+    /// @brief The reservations asked for.
     std::atomic<unsigned> reserves{0};
+    /// @brief Whether every tuner is held.
     std::atomic<bool> busy{false};
+    /// @brief Whether the leases are revoked.
     std::atomic<bool> revoke{false};
+    /// @brief Whether a stream refuses to start.
     std::atomic<bool> refuse_start{false};
+    /// @brief Whether making a stream throws.
     std::atomic<bool> throw_on_stream{false};
+    /// @brief Whether a reservation throws.
     std::atomic<bool> throw_on_reserve{false};
+    /// @brief The stream whose making throws, counted from one; zero for none.
     std::atomic<int> throw_at{0};
+    /// @brief The streams made.
     std::atomic<int> streams_made{0};
     /// @brief Runs when a stream is stopped.
     std::function<void()> on_stop;
 };
 
+/// @brief A lease that counts itself in the record.
 class FakeLease final : public GuideTunerLease {
 public:
+    /// @brief Takes a lease.
+    /// @param record What the fakes saw.
     explicit FakeLease(Record& record) : record_(record) { ++record_.live_leases; }
+
+    /// @brief Gives the lease back.
     ~FakeLease() override { --record_.live_leases; }
+
+    /// @inheritdoc
     [[nodiscard]] std::size_t tuner() const override { return 0; }
+
+    /// @inheritdoc
     [[nodiscard]] bool revoked() const noexcept override { return record_.revoke.load(); }
 
 private:
+    /// @brief What the fakes saw.
     Record& record_;
 };
 
+/// @brief A source of tuners that answers as the record says.
 class FakeTuners final : public GuideTunerSource {
 public:
+    /// @brief Makes the source.
+    /// @param record What the fakes saw.
     explicit FakeTuners(Record& record) : record_(record) {}
+
+    /// @inheritdoc
     std::expected<std::unique_ptr<GuideTunerLease>, LeaseError> reserve() override
     {
         ++record_.reserves;
@@ -89,12 +120,18 @@ public:
     }
 
 private:
+    /// @brief What the fakes saw.
     Record& record_;
 };
 
+/// @brief A stream that records what it is asked to do.
 class FakeStream final : public MultiplexStream {
 public:
+    /// @brief Makes the stream.
+    /// @param record What the fakes saw.
     explicit FakeStream(Record& record) : record_(record) {}
+
+    /// @inheritdoc
     std::expected<void, TunerError> start(const domain::Multiplex& multiplex) override
     {
         if (record_.refuse_start) { return std::unexpected(TunerError::no_signal); }
@@ -102,6 +139,7 @@ public:
         record_.started.push_back(multiplex.frequency().hertz());
         return {};
     }
+    /// @inheritdoc
     void stop() noexcept override
     {
         ++record_.stopped;
@@ -109,21 +147,29 @@ public:
     }
 
 private:
+    /// @brief What the fakes saw.
     Record& record_;
 };
 
+/// @brief A reception that makes the streams the record asks for.
 class FakeReception final : public ReceptionFactory {
 public:
+    /// @brief Makes the reception.
+    /// @param record What the fakes saw.
     explicit FakeReception(Record& record) : record_(record) {}
+
+    /// @inheritdoc
     std::unique_ptr<MultiplexStream> stream(std::size_t, PacketFanOut&) override
     {
         const int made = ++record_.streams_made;
         if (record_.throw_on_stream || made == record_.throw_at.load()) { throw std::runtime_error("fixture failure"); }
         return std::make_unique<FakeStream>(record_);
     }
+    /// @inheritdoc
     std::unique_ptr<ServiceFilter> filter(domain::ServiceId) override { return nullptr; }
 
 private:
+    /// @brief What the fakes saw.
     Record& record_;
 };
 
@@ -165,16 +211,23 @@ protected:
     }
 
 private:
+    /// @brief The site whose line is held.
     const std::string site_;
+    /// @brief Guards the flags.
     mutable std::mutex mutex_;
+    /// @brief Signalled when a thread is inside the held line.
     mutable std::condition_variable entered_;
+    /// @brief Signalled when the held line is released.
     std::condition_variable open_;
+    /// @brief Whether a thread is inside the held line.
     bool inside_ = false;
+    /// @brief Whether the line was released.
     bool released_ = false;
 };
 
 /// @brief A refresh whose summary line can be held, to look at its state while the line is being written.
 struct HeldSummary {
+    /// @brief Makes the refresh.
     HeldSummary() : source(1), tuners(record), reception(record), store(16, telemetry),
         job(source, tuners, reception, store, diagnostics, clock, GuideRefreshJob::Timing{30ms, 100ms, 5ms}), letting_go{diagnostics} {}
 
@@ -200,27 +253,45 @@ struct HeldSummary {
 
     /// @brief Releases the held line when the case ends, so that a failed case cannot leave the job stopped inside it.
     struct LettingGo {
+        /// @brief The diagnostics that hold the line.
         PausingDiagnostics& held;
+
+        /// @brief Releases the line.
         ~LettingGo() { held.release(); }
     };
 
+    /// @brief What the fakes saw.
     Record record;
+    /// @brief The carriers.
     FixedCarriers source;
+    /// @brief The tuners.
     FakeTuners tuners;
+    /// @brief The reception.
     FakeReception reception;
+    /// @brief Takes the counts of the store.
     qvn::testing::RecordingTelemetry telemetry;
+    /// @brief Holds the line of the summary.
     PausingDiagnostics diagnostics{"guide.refresh_end"};
+    /// @brief The clock of the case.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief The store of the guide.
     GuideStore store;
+    /// @brief The refresh under test.
     GuideRefreshJob job;
+    /// @brief Releases the line when the case ends.
     LettingGo letting_go;
 };
 
+/// @brief What a case needs to run a refresh.
 struct Fixture {
+    /// @brief Makes the refresh.
+    /// @param carriers The number of carriers.
+    /// @param timing The paces of the refresh.
     explicit Fixture(unsigned carriers, GuideRefreshJob::Timing timing = {30ms, 100ms, 5ms})
         : source(carriers), tuners(record), reception(record), store(16, telemetry), job(source, tuners, reception, store, diagnostics, clock, timing) {}
 
     /// @brief Lets the refresh end, moving its clock on a second at a time; the guard is ten seconds of real time.
+    /// @return True when the refresh ended.
     bool finished()
     {
         return qvn::testing::eventually([&] {
@@ -231,12 +302,14 @@ struct Fixture {
     }
 
     /// @brief Waits for the end without moving the clock, so only a stop can bring it.
+    /// @return True when the refresh ended.
     bool ends_unmoved()
     {
         return qvn::testing::eventually([&] { return !job.status().running; }, 10s);
     }
 
     /// @brief Waits until the job has paused on its clock a number of times in all, for at most five seconds.
+    /// @param times The number of pauses.
     void until_paused(std::size_t times) { REQUIRE(clock.until_paused(times)); }
 
     /// @brief Waits until a carrier has been started, for at most ten seconds.
@@ -245,14 +318,23 @@ struct Fixture {
         static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 10s));
     }
 
+    /// @brief What the fakes saw.
     Record record;
+    /// @brief The carriers.
     FixedCarriers source;
+    /// @brief The tuners.
     FakeTuners tuners;
+    /// @brief The reception.
     FakeReception reception;
+    /// @brief Takes the counts of the store.
     qvn::testing::RecordingTelemetry telemetry;
+    /// @brief Takes the lines of the refresh.
     qvn::testing::RecordingDiagnostics diagnostics;
+    /// @brief The clock of the case.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief The store of the guide.
     GuideStore store;
+    /// @brief The refresh under test.
     GuideRefreshJob job;
 };
 
@@ -531,6 +613,7 @@ TEST_CASE("The carriers given up are counted by cause and told once at the end, 
     CHECK(fixture.diagnostics.last_message("guide.refresh_gave_up") == "A guide refresh gave up 2 carriers that did not lock and 1 that failed.");
     CHECK(fixture.diagnostics.count(DiagnosticLevel::warning, "guide.refresh_gave_up") == 1);
 }
+
 TEST_CASE("A refresh whose poll is zero is refused as a violated precondition", "[application][guide][refresh][precondition]")
 {
     const qvn::testing::PreconditionTrap trap;
@@ -577,6 +660,7 @@ TEST_CASE("Every refusal and outcome has a code", "[application][guide][refresh]
     CHECK(code_of(GuideRefreshOutcome::interrupted) == "interrupted");
     CHECK(code_of(GuideRefreshOutcome::failed) == "failed");
 }
+
 TEST_CASE("A refresh that read its carriers is not finished while its summary line is being written", "[application][guide][refresh][ordering]")
 {
     HeldSummary held;
@@ -619,6 +703,7 @@ TEST_CASE("A refresh that failed is not finished while its summary line is being
     REQUIRE(held.finish());
     CHECK(held.job.status().outcome == GuideRefreshOutcome::failed);
 }
+
 TEST_CASE("A stop that comes after the last carrier was read leaves the refresh completed", "[application][guide][refresh]")
 {
     Fixture fixture(2);

@@ -1,4 +1,6 @@
+#include <cstddef>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -17,6 +19,7 @@ namespace {
 
 /// @brief Holds a logger that writes to a text, one line to a message, at the lowest level.
 struct Written {
+    /// @brief Makes the logger.
     Written() : logger(std::make_shared<spdlog::logger>("snapshot", std::make_shared<spdlog::sinks::ostream_sink_mt>(text)))
     {
         logger->set_level(spdlog::level::trace);
@@ -24,6 +27,8 @@ struct Written {
     }
 
     /// @brief Counts the lines that hold a text.
+    /// @param part The text.
+    /// @return The number of lines.
     [[nodiscard]] std::size_t lines_with(const std::string& part) const
     {
         std::size_t count = 0;
@@ -32,14 +37,18 @@ struct Written {
         return count;
     }
 
+    /// @brief What the logger wrote.
     std::ostringstream text;
+    /// @brief The logger.
     std::shared_ptr<spdlog::logger> logger;
 };
 
 /// @brief Refuses every line it is given.
 class RefusingSink final : public spdlog::sinks::base_sink<std::mutex> {
 protected:
+    /// @inheritdoc
     void sink_it_(const spdlog::details::log_msg&) override { throw std::runtime_error("sink"); }
+    /// @inheritdoc
     void flush_() override {}
 };
 

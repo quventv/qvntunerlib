@@ -1,9 +1,9 @@
-// Uses the C++ interface of an installed package.
+/// @file Uses the C++ interface of an installed package.
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iostream>
 #include <memory>
 #include <string_view>
@@ -15,12 +15,15 @@
 
 namespace {
 
+/// @brief The size of a transport packet.
 constexpr std::size_t packet_size = 188;
+/// @brief How many packets the recording holds.
 constexpr int packets = 64;
 
 /// @brief Writes the lines of the library to the standard error, where the reason of a refusal is told.
 class ErrorSink final : public qvntuner::LogSink {
 public:
+    /// @inheritdoc
     void write(Level, std::string_view message) noexcept override
     {
         std::fprintf(stderr, "%.*s\n", static_cast<int>(message.size()), message.data());
@@ -28,6 +31,8 @@ public:
 };
 
 /// @brief Writes a stream of null packets, which a recording backend takes for a tuner.
+/// @param file The file.
+/// @return `true` when it was written; otherwise `false`.
 bool write_recording(const std::filesystem::path& file)
 {
     std::vector<char> packet(packet_size, static_cast<char>(0xFF));
@@ -41,6 +46,7 @@ bool write_recording(const std::filesystem::path& file)
 }
 
 /// @brief Lists the backends the bridges of the package bring on this system.
+/// @return The names.
 std::vector<std::string_view> expected_backends()
 {
     std::vector<std::string_view> names;
@@ -55,6 +61,10 @@ std::vector<std::string_view> expected_backends()
 
 } // namespace
 
+/// @brief Opens a session on a recording and serves it through the installed library.
+/// @param argc The number of arguments.
+/// @param argv The folder the recording is written to, as the first.
+/// @return 0 when the library answers as its header says; otherwise 1.
 int main(int argc, char** argv)
 {
     const qvntuner::BackendCatalog catalog;

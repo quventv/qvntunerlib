@@ -55,6 +55,8 @@ public:
     [[nodiscard]] const std::vector<std::string>& all() const noexcept { return runs_; }
 
 private:
+    /// @brief Adds a letter to the run being read, in UTF-8 and with a capital of ASCII or Latin-1 made small.
+    /// @param value The letter.
     void append(std::uint32_t value)
     {
         if (LatinScalar::capital(value)) { value += 0x20; }
@@ -66,6 +68,7 @@ private:
         runs_.back() += static_cast<char>(0x80U | (value & 0x3FU));
     }
 
+    /// @brief The runs read so far.
     std::vector<std::string> runs_;
 };
 
@@ -93,6 +96,7 @@ public:
         }
         return false;
     }
+
     /// @brief Determines whether the first character is a letter.
     /// @return True for a letter.
     [[nodiscard]] constexpr bool starts_with_letter() const noexcept { return LatinScalar::letter(Utf8Scalar(text_).value); }
@@ -193,6 +197,7 @@ private:
         return 0;
     }
 
+    /// @brief The text, which outlives this object.
     std::string_view text_;
 };
 

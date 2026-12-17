@@ -70,11 +70,14 @@ protected:
     /// @param port The port, or zero for any free one.
     /// @return The port bound, or `FrontendError::bind_failed` when the transport could not be opened.
     [[nodiscard]] virtual std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) = 0;
+
     /// @brief Stops the protocol transport and waits for its serving thread; called only after a successful bind.
     virtual void shutdown() = 0;
 
 private:
+    /// @brief The port of the host.
     std::shared_ptr<Diagnostics> diagnostics_;
+    /// @brief Whether the frontend serves.
     bool started_ = false;
 };
 

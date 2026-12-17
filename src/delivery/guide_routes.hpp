@@ -42,10 +42,15 @@ private:
     /// @param response The answer.
     void serve_window(const httplib::Request& request, httplib::Response& response) const;
 
+    /// @brief The line-up served.
     const application::LineupSource& lineup_;
+    /// @brief The events of the guide.
     const application::GuideEventSource& events_;
+    /// @brief The comparison of the local clock with the broadcast time.
     const application::NetworkClock& network_;
+    /// @brief The present instant, in universal time.
     const application::WallClock& clock_;
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

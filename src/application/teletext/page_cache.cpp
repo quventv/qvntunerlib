@@ -128,6 +128,7 @@ void TeletextPageCache::drop_oldest()
         static_cast<unsigned>(oldest->page), static_cast<unsigned>(oldest->subcode), max_pages);
     refresh_latest(oldest->magazine, oldest->page);
 }
+
 void TeletextPageCache::refresh_latest(std::uint8_t magazine, std::uint8_t page_number)
 {
     const auto first = pages_.lower_bound({magazine, page_number, 0});

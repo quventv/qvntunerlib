@@ -4,8 +4,8 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/network_clock.hpp"
 
@@ -15,20 +15,26 @@ using qvn::testing::RecordingDiagnostics;
 
 namespace {
 
+/// @brief The instant the cases start at.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Tells the instant a case sets.
 class ManualClock final : public WallClock {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::chrono::sys_seconds now() const override { return at; }
 
+    /// @brief The instant the clock gives.
     std::chrono::sys_seconds at = noon;
 };
 
 /// @brief Holds a clock under test with the fixtures it reads and writes through.
 struct Rig {
+    /// @brief The local clock.
     ManualClock wall;
+    /// @brief Takes the lines of the clock.
     RecordingDiagnostics diagnostics;
+    /// @brief The clock under test.
     NetworkClock clock{wall, diagnostics};
 
     /// @brief Observes an instant that stands the given distance from the local one.

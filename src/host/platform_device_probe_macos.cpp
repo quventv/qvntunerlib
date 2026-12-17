@@ -29,7 +29,9 @@ public:
     }
 
 private:
+    /// @brief The port the probe writes to.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief Reads the passports.
     adapters::UsbHostProbe probe_;
 };
 

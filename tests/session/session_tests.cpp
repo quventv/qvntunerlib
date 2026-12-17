@@ -1,30 +1,37 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-#include "qvntuner/session.hpp"
 
+#include "../application/synthetic_service.hpp"
+#include "../support/discard.hpp"
+#include "../support/eventually.hpp"
+#include "../support/logo_images.hpp"
+#include "../support/manual_steady_clock.hpp"
+#include "../support/present.hpp"
 #include "application/logo_archive.hpp"
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
-#include "../support/eventually.hpp"
-#include "../support/manual_steady_clock.hpp"
-#include "../application/synthetic_service.hpp"
-#include "../support/discard.hpp"
-#include "../support/logo_images.hpp"
-#include "../support/present.hpp"
 #include "fake_backend.hpp"
 #include "precondition_trap.hpp"
+#include "qvntuner/session.hpp"
 #include "session/not_null.hpp"
 #include "session/session_access.hpp"
 
@@ -37,22 +44,38 @@ namespace {
 
 using namespace qvn;
 
+/// @brief Makes the state of a fake backend.
+/// @return The state.
 std::shared_ptr<testing::FakeBackendState> new_state()
 {
     return std::make_shared<testing::FakeBackendState>();
 }
 
+/// @brief Makes a channel on a terrestrial carrier.
+/// @param number The assigned number.
+/// @param service The service identifier.
+/// @param hertz The frequency of the carrier.
+/// @return The channel.
 application::Channel restored_channel(std::uint32_t number, std::uint16_t service, std::uint64_t hertz)
 {
     return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(service), std::nullopt, "Rete"}, number},
         std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(hertz), 8'000'000, std::nullopt)};
 }
 
+/// @brief Makes three restored channels, out of order.
+/// @return The channels.
 std::vector<application::Channel> three_channels()
 {
     return {restored_channel(12, 2, 546'000'000), restored_channel(3, 1, 546'000'000), restored_channel(40, 3, 682'000'000)};
 }
 
+/// @brief Opens a session over a fake backend and fails the case when it is refused.
+/// @param state The state of the backend.
+/// @param restored The channels restored.
+/// @param tuners The number of tuners.
+/// @param options The options.
+/// @param clock The clock of the session.
+/// @return The session.
 Session make_session(const std::shared_ptr<testing::FakeBackendState>& state, std::vector<application::Channel> restored = {}, std::size_t tuners = 1,
     const qvntuner::Options& options = {}, std::shared_ptr<const application::SteadyClock> clock = std::make_shared<const application::SystemSteadyClock>())
 {
@@ -60,6 +83,129 @@ Session make_session(const std::shared_ptr<testing::FakeBackendState>& state, st
         testing::dependencies_for(state, std::move(restored), tuners, "one terrestrial 546000000/8000000*1\n", std::move(clock)), options);
     REQUIRE(session);
     return std::move(*session);
+}
+
+/// @brief Tells whether two line-ups hold the same channels in the same order.
+/// @param left One line-up.
+/// @param right The other.
+/// @return `true` when they do; otherwise `false`.
+bool same_line_up(const std::vector<qvntuner::Channel>& left, const std::vector<qvntuner::Channel>& right)
+{
+    return std::ranges::equal(left, right, [](const qvntuner::Channel& one, const qvntuner::Channel& other) {
+        return one.number == other.number && one.name == other.name && one.original_network == other.original_network &&
+            one.transport_stream == other.transport_stream && one.service == other.service && one.frequency_hz == other.frequency_hz;
+    });
+}
+
+/// @brief Makes the backend lock one carrier and find one service.
+/// @param state The state of the backend.
+void give_one_service(const std::shared_ptr<testing::FakeBackendState>& state)
+{
+    const std::scoped_lock lock(state->mutex);
+    state->lockable = {546'000'000};
+    state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
+}
+
+/// @brief The instant the guide cases are placed around.
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 10) + 12h;
+
+/// @brief Reads the same instant every time.
+class FixedWall final : public application::WallClock {
+public:
+    /// @inheritdoc
+    [[nodiscard]] std::chrono::sys_seconds now() const override { return noon; }
+};
+
+/// @brief Fails when it is read, as a clock that could not be read would.
+class FailingWall final : public application::WallClock {
+public:
+    /// @inheritdoc
+    [[nodiscard]] std::chrono::sys_seconds now() const override { throw std::runtime_error("clock"); }
+};
+
+/// @brief Makes a clock that reads the same instant every time.
+/// @return The clock.
+std::shared_ptr<const application::WallClock> fixed_wall()
+{
+    return std::make_shared<const FixedWall>();
+}
+
+/// @brief Makes a guide event around noon.
+/// @param service The service identifier.
+/// @param id The event identifier.
+/// @param from_noon How long after noon it starts.
+/// @param lasts How long it lasts.
+/// @param title The title.
+/// @return The event.
+application::GuideEvent aired(std::uint16_t service, std::uint16_t id, std::chrono::seconds from_noon, std::chrono::seconds lasts, std::string title)
+{
+    return application::GuideEvent{1, 1, domain::ServiceId(service), id, noon + from_noon, lasts, std::move(title), "short", {}};
+}
+
+/// @brief A snapshot that knows its generation only once it has been loaded, as a file does.
+class GenerationAfterLoad final : public qvn::application::LineupPersistence {
+public:
+    /// @inheritdoc
+    std::vector<qvn::application::Channel> load() noexcept override
+    {
+        generation_ = 7;
+        return {restored_channel(5, 1, 546'000'000)};
+    }
+    /// @inheritdoc
+    std::expected<void, std::string_view> save(std::span<const qvn::application::Channel>) noexcept override { return {}; }
+    /// @inheritdoc
+    [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_; }
+    /// @inheritdoc
+    std::expected<std::uint64_t, qvn::application::ScanGenerationError> begin_scan(std::span<const qvn::application::Channel>) noexcept override
+    {
+        return ++generation_;
+    }
+
+private:
+    /// @brief The generation, known once the snapshot is loaded.
+    std::uint64_t generation_ = 0;
+};
+
+/// @brief Makes a PNG image.
+/// @param size The size in bytes.
+/// @return The bytes.
+std::vector<std::uint8_t> logo_png(std::size_t size = 24) { return qvn::testing::logo_image<std::uint8_t>(qvn::testing::LogoImage::png, size, 0x11); }
+
+/// @brief Keeps the images in memory and counts the reads that ask for one.
+class CountingStorage final : public application::LogoStorage {
+public:
+    /// @inheritdoc
+    std::expected<std::vector<application::LogoEntry>, application::LogoError> list() const override { return inner.list(); }
+    /// @inheritdoc
+    std::expected<std::vector<std::byte>, application::LogoError> read(const domain::ServiceIdentity& service, application::LogoKind kind) const override
+    {
+        ++reads;
+        return inner.read(service, kind);
+    }
+    /// @inheritdoc
+    std::expected<void, application::LogoError> write(const domain::ServiceIdentity& service, application::LogoKind kind, std::span<const std::byte> image) override
+    {
+        return inner.write(service, kind, image);
+    }
+    /// @inheritdoc
+    std::expected<void, application::LogoError> remove(const domain::ServiceIdentity& service) override { return inner.remove(service); }
+
+    /// @brief The images.
+    application::MemoryLogoStorage inner;
+    /// @brief How many reads asked for an image.
+    mutable std::atomic<int> reads{0};
+};
+
+/// @brief Makes a service of five components, one of them a sound.
+/// @param audio_pid The packet identifier of the sound.
+/// @param audio_language The language of the sound.
+/// @return The source.
+qvn::testing::synthetic::Source service_with(std::uint16_t audio_pid, const std::string& audio_language)
+{
+    qvn::testing::synthetic::Source source;
+    source.clock = 0x100;
+    source.components = {{0x100, "video", ""}, {audio_pid, "audio", audio_language}, {0x102, "subtitle", "eng"}, {0x103, "teletext", "deu"}, {0x104, "data", ""}};
+    return source;
 }
 
 } // namespace
@@ -317,6 +463,7 @@ TEST_CASE("A recording lease gives its tuner back when it is destroyed or moved 
     CHECK(again);
     CHECK(other);
 }
+
 TEST_CASE("A recording lease that outlives its session is void and still releases and dies safely", "[session][facade][recording]")
 {
     const auto state = new_state();
@@ -329,6 +476,7 @@ TEST_CASE("A recording lease that outlives its session is void and still release
     CHECK(lease->release());
     CHECK(lease->channel() == 12);
 }
+
 TEST_CASE("A recording takes the only tuner from a viewer, which is then told its source ended", "[session][facade][recording]")
 {
     const auto state = new_state();
@@ -387,6 +535,7 @@ TEST_CASE("A passport is read for a listed device, and refused for an unlisted o
     }
     CHECK(probed->passport(0).error() == Error::tuner_gone);
 }
+
 TEST_CASE("A backend that throws when the session is made is a backend that is not available", "[session][facade][faults]")
 {
     for (const auto fault : {testing::Fault::runtime, testing::Fault::invalid}) {
@@ -518,25 +667,6 @@ TEST_CASE("Stopping a scan that waits for a busy tuner ends it without the whole
     CHECK(qvn::testing::eventually([&] { return !session.scan_status().running; }));
 }
 
-namespace {
-
-bool same_line_up(const std::vector<qvntuner::Channel>& left, const std::vector<qvntuner::Channel>& right)
-{
-    return std::ranges::equal(left, right, [](const qvntuner::Channel& one, const qvntuner::Channel& other) {
-        return one.number == other.number && one.name == other.name && one.original_network == other.original_network &&
-            one.transport_stream == other.transport_stream && one.service == other.service && one.frequency_hz == other.frequency_hz;
-    });
-}
-
-void give_one_service(const std::shared_ptr<testing::FakeBackendState>& state)
-{
-    const std::scoped_lock lock(state->mutex);
-    state->lockable = {546'000'000};
-    state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
-}
-
-} // namespace
-
 TEST_CASE("Many threads using one session at once break nothing, and every line-up they read is a whole one", "[session][facade][threads]")
 {
     const auto restored = make_session(new_state(), three_channels()).channels();
@@ -599,6 +729,7 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
     CHECK(session.lineup_origin() == LineupOrigin::scanned);
     CHECK(same_line_up(session.channels(), scanned));
 }
+
 TEST_CASE("A session writes its opening and its closing at info level and a scan request at debug level", "[session][facade][diagnostics]")
 {
     using qvn::application::DiagnosticLevel;
@@ -627,34 +758,6 @@ TEST_CASE("A fault inside the session is written once as an error line with its 
 
     CHECK(state->diagnostics->count(DiagnosticLevel::error, "session.fault") == 1);
 }
-
-namespace {
-
-constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 10) + 12h;
-
-/// @brief Reads the same instant every time.
-class FixedWall final : public application::WallClock {
-public:
-    [[nodiscard]] std::chrono::sys_seconds now() const override { return noon; }
-};
-
-/// @brief Fails when it is read, as a clock that could not be read would.
-class FailingWall final : public application::WallClock {
-public:
-    [[nodiscard]] std::chrono::sys_seconds now() const override { throw std::runtime_error("clock"); }
-};
-
-std::shared_ptr<const application::WallClock> fixed_wall()
-{
-    return std::make_shared<const FixedWall>();
-}
-
-application::GuideEvent aired(std::uint16_t service, std::uint16_t id, std::chrono::seconds from_noon, std::chrono::seconds lasts, std::string title)
-{
-    return application::GuideEvent{1, 1, domain::ServiceId(service), id, noon + from_noon, lasts, std::move(title), "short", {}};
-}
-
-} // namespace
 
 TEST_CASE("The guide on the air is told for each channel in the order of the line-up, with what follows", "[session][facade][guide]")
 {
@@ -899,29 +1002,6 @@ TEST_CASE("Destroying a session does not wait for the dwell of a refresh of the 
     SUCCEED("The pause ends only at a stop: the clock never moves.");
 }
 
-namespace {
-
-/// @brief A snapshot that knows its generation only once it has been loaded, as a file does.
-class GenerationAfterLoad final : public qvn::application::LineupPersistence {
-public:
-    std::vector<qvn::application::Channel> load() noexcept override
-    {
-        generation_ = 7;
-        return {restored_channel(5, 1, 546'000'000)};
-    }
-    std::expected<void, std::string_view> save(std::span<const qvn::application::Channel>) noexcept override { return {}; }
-    [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_; }
-    std::expected<std::uint64_t, qvn::application::ScanGenerationError> begin_scan(std::span<const qvn::application::Channel>) noexcept override
-    {
-        return ++generation_;
-    }
-
-private:
-    std::uint64_t generation_ = 0;
-};
-
-} // namespace
-
 TEST_CASE("The generation of the snapshot is the one the session reports as soon as it is open", "[session][facade]")
 {
     const auto state = new_state();
@@ -944,12 +1024,6 @@ static_assert(requires(Session& session) { session.start_scan(qvntuner::Configur
 static_assert(requires(Session& session) { session.start_scan(qvntuner::NamedPlan{"uk"}); });
 static_assert(requires(Session& session, const qvntuner::ScanRequest& request) { session.start_scan(request); });
 static_assert(!std::is_convertible_v<const char*, qvntuner::ScanRequest>, "A text names a plan only through the overload that takes a name.");
-
-namespace {
-
-std::vector<std::uint8_t> logo_png(std::size_t size = 24) { return qvn::testing::logo_image<std::uint8_t>(qvn::testing::LogoImage::png, size, 0x11); }
-
-} // namespace
 
 TEST_CASE("A logo is kept by identity before the service is scanned and shows on the channel once it is", "[session][facade][logo]")
 {
@@ -1002,29 +1076,6 @@ TEST_CASE("A logo the archive cannot keep is refused with the error that names w
     CHECK(session.set_channel_logo(identity, logo_png(qvntuner::max_logo_bytes)).has_value());
     CHECK(session.channel_logo(identity)->bytes.size() == qvntuner::max_logo_bytes);
 }
-
-namespace {
-
-/// @brief Keeps the images in memory and counts the reads that ask for one.
-class CountingStorage final : public application::LogoStorage {
-public:
-    std::expected<std::vector<application::LogoEntry>, application::LogoError> list() const override { return inner.list(); }
-    std::expected<std::vector<std::byte>, application::LogoError> read(const domain::ServiceIdentity& service, application::LogoKind kind) const override
-    {
-        ++reads;
-        return inner.read(service, kind);
-    }
-    std::expected<void, application::LogoError> write(const domain::ServiceIdentity& service, application::LogoKind kind, std::span<const std::byte> image) override
-    {
-        return inner.write(service, kind, image);
-    }
-    std::expected<void, application::LogoError> remove(const domain::ServiceIdentity& service) override { return inner.remove(service); }
-
-    application::MemoryLogoStorage inner;
-    mutable std::atomic<int> reads{0};
-};
-
-} // namespace
 
 TEST_CASE("The line-up of a session with many logos reads each image once, however often it is listed", "[session][facade][logo][performance]")
 {
@@ -1084,6 +1135,7 @@ TEST_CASE("A session whose archive holds the most logos refuses another service 
     REQUIRE(session.remove_channel_logo({0, 6, 1}).has_value());
     CHECK(session.set_channel_logo({9000, 9000, 9}, logo_png()).has_value());
 }
+
 TEST_CASE("The plans a session describes are the ones it names, each with its carriers and an estimate", "[session][facade][plans]")
 {
     auto session = make_session(new_state());
@@ -1242,6 +1294,7 @@ TEST_CASE("Readers of the line-up, the status and the plans never see a half-mad
     CHECK(unfinished == 0);
     CHECK(torn == 0);
 }
+
 TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and nothing at Warning or Error", "[session][facade][scan][logging]")
 {
     const auto state = new_state();
@@ -1263,14 +1316,18 @@ TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and not
 
 TEST_CASE("A session with a refresh, a lease, a stream and a subscription ends every part in order and tells its end once", "[session][facade][teardown]")
 {
+    /// @brief Counts the events it hears and the end of the session among them.
     class CountEnds final : public qvntuner::EventSink {
     public:
+        /// @inheritdoc
         void deliver(const qvntuner::Event& event) noexcept override
         {
             if (std::holds_alternative<qvntuner::EndedEvent>(event.body)) { ++ended; }
             ++heard;
         }
+        /// @brief How many ends were heard.
         std::atomic<int> ended{0};
+        /// @brief How many events were heard.
         std::atomic<int> heard{0};
     };
     const auto state = new_state();
@@ -1294,18 +1351,6 @@ TEST_CASE("A session with a refresh, a lease, a stream and a subscription ends e
     CHECK_FALSE(subscription->active());
     CHECK(sink->ended == 1);
 }
-
-namespace {
-
-qvn::testing::synthetic::Source service_with(std::uint16_t audio_pid, const std::string& audio_language)
-{
-    qvn::testing::synthetic::Source source;
-    source.clock = 0x100;
-    source.components = {{0x100, "video", ""}, {audio_pid, "audio", audio_language}, {0x102, "subtitle", "eng"}, {0x103, "teletext", "deu"}, {0x104, "data", ""}};
-    return source;
-}
-
-} // namespace
 
 TEST_CASE("The components of an open channel are those of the programme map being read, with kind and language, though the line-up knows nothing of them", "[session][facade][components]")
 {

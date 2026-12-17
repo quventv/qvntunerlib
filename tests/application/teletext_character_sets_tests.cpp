@@ -1,16 +1,19 @@
-#include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
-#include <catch2/generators/catch_generators.hpp>
 #include <array>
+#include <cstdint>
 #include <set>
 #include <string>
 
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "../support/present.hpp"
 #include "application/teletext/character_sets.hpp"
 
 using namespace qvn::application::teletext;
 
 namespace {
 
+/// @brief The sets under test.
 const CharacterSets sets{};
 
 } // namespace

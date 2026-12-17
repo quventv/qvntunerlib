@@ -44,7 +44,9 @@ public:
     [[nodiscard]] const std::optional<PlanChoice>& choice() const noexcept { return choice_; }
 
 private:
+    /// @brief The scans started and described.
     application::ScanControl& control_;
+    /// @brief The roles that choose a plan, or nothing.
     std::optional<PlanChoice> choice_;
 };
 

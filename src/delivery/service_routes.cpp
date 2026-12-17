@@ -17,7 +17,9 @@ namespace {
 
 /// @brief The path of one channel, with its number as the only segment after the prefix.
 constexpr std::string_view channel_pattern = R"(/api/v1/channels/([^/]+))";
+/// @brief What the path of a channel starts with.
 constexpr std::string_view prefix = "/api/v1/channels/";
+/// @brief The path that looks a channel up by its identity.
 constexpr std::string_view identity_path = "/api/v1/channels";
 
 } // namespace

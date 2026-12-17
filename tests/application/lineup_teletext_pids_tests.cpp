@@ -1,14 +1,15 @@
-#include <catch2/catch_test_macros.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/lineup_teletext_pids.hpp"
 #include "application/teletext/teletext_report_log.hpp"
-#include "../support/present.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -19,14 +20,25 @@ namespace {
 /// @brief Serves a line-up it was given.
 class FixedLineup final : public LineupSource {
 public:
+    /// @brief Makes the line-up.
+    /// @param services The services.
     explicit FixedLineup(std::vector<NumberedService> services) : services_(std::move(services)) {}
+
+    /// @inheritdoc
     [[nodiscard]] std::vector<NumberedService> services() const override { return services_; }
+
+    /// @inheritdoc
     [[nodiscard]] LineupOrigin origin() const override { return LineupOrigin::scanned; }
 
 private:
+    /// @brief The services.
     std::vector<NumberedService> services_;
 };
 
+/// @brief Makes a numbered service.
+/// @param number The channel number.
+/// @param components The streams its programme map lists, or none.
+/// @return The service.
 NumberedService numbered(std::uint32_t number, std::optional<std::vector<std::shared_ptr<const domain::ServiceComponent>>> components)
 {
     ScannedService service{1, 2, domain::ServiceId(static_cast<std::uint16_t>(number)), std::nullopt, "service"};

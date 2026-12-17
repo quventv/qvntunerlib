@@ -97,10 +97,14 @@ public:
     }
 
 private:
+    /// @brief The site of the lines about readers.
     static constexpr std::string_view reader = "streams.reader";
+    /// @brief The site of the lines about receptions.
     static constexpr std::string_view reception = "streams.reception";
+    /// @brief The site of the lines about recording leases.
     static constexpr std::string_view lease = "recordings.lease";
 
+    /// @brief The port the lines go to, silent until one is given.
     DiagnosticsSlot slot_;
 };
 

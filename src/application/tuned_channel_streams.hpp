@@ -53,6 +53,7 @@ public:
     TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory, RecordingLeaseIds& ids, std::size_t viewer_backlog,
         Now now = Clock::now, Clock::duration lease_grace = default_lease_grace);
 
+    /// @brief Retires the opener; a stream it opened must be gone first.
     ~TunedChannelStreams() override;
 
     /// @brief Tells an observer what happens to the leases and the receptions from now on.
@@ -97,6 +98,7 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) override;
     /// @inheritdoc
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks) override;
+
     /// @brief A stream with the channel of the line-up it was opened for.
     struct IdentifiedStream {
         /// @brief The stream.
@@ -130,14 +132,30 @@ public:
         const ComponentPicks& picks) override;
 
 private:
+    /// @brief One physical reception, shared by the holders of a multiplex.
     class Reception;
+    /// @brief Collects what the observer is told while the lock is held.
     class Notices;
+    /// @brief One reader of a reception.
     class Stream;
+    /// @brief A recording the book holds.
     using Recording = RecordingBook::Entry;
 
+    /// @brief Opens a channel of the line-up for one viewer.
+    /// @param channel The channel.
+    /// @param picks What to keep.
+    /// @return The stream, or why the channel was not opened.
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_found(const Channel& channel, const ComponentPicks& picks);
+
+    /// @brief Gives a tuner a reception of a multiplex, starting it when none runs; the lock is released while the tuner starts.
+    /// @param multiplex The multiplex.
+    /// @param tuner The tuner.
+    /// @param notices Collects what the observer is told.
+    /// @param lock The lock of the opener, held.
+    /// @return The reception, or why it did not start.
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
+
     /// @brief Writes that a recording got no lease through a fault and answers with the refusal; the lock is held.
     /// @param number The channel the recording asked for.
     /// @param cause What failed.
@@ -148,42 +166,98 @@ private:
     /// @param lock The lock of the streams, which the wait releases.
     /// @return The running reception, or nothing when none is held; a closed one is stopped and dropped.
     [[nodiscard]] std::shared_ptr<Reception> running_reception(std::size_t tuner, std::unique_lock<std::mutex>& lock);
+    /// @brief Stops the reception of a tuner when it is for another multiplex.
+    /// @param tuner The tuner.
+    /// @param key The multiplex about to be received.
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
-    void stop_reception(std::size_t tuner);
-    /// @brief Names how a lease came to an end.
-    enum class LeaseEnd { released, expired };
 
+    /// @brief Stops the reception of a tuner, or marks it abandoned while its tuner starts.
+    /// @param tuner The tuner.
+    void stop_reception(std::size_t tuner);
+
+    /// @brief Names how a lease came to an end.
+    enum class LeaseEnd {
+        /// @brief The holder released it.
+        released,
+        /// @brief Its time ran out.
+        expired,
+    };
+
+    /// @brief Takes a recording out of the book and gives its tuner back.
+    /// @param recording The recording.
+    /// @param end How it ended.
+    /// @param notices Collects what the observer is told.
     void release_recording(RecordingBook::Iterator recording, LeaseEnd end, Notices& notices);
+
+    /// @brief Keeps what a reception counted before it stopped.
+    /// @param tuner The tuner.
+    /// @param counts The counts.
     void remember_counts(std::size_t tuner, const StreamCounts& counts);
+
+    /// @brief Reads the clock of the leases.
+    /// @return The instant, or nothing when the clock threw.
     [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
+
+    /// @brief Releases the recordings whose time ran out.
+    /// @param now The instant, or nothing when the clock could not be read.
+    /// @param notices Collects what the observer is told.
     void expire(std::optional<Clock::time_point> now, Notices& notices);
+
+    /// @brief Tells the thread that retires leases that the book changed.
     void wake();
+
+    /// @brief Retires the leases whose time ran out until a stop comes.
+    /// @param stop Asks the thread to end.
     void reap(const std::stop_token& stop);
+
+    /// @brief Gives the instant a claim without a reader runs out.
+    /// @param now The instant it lost its last reader.
+    /// @return The instant.
     [[nodiscard]] Clock::time_point expires_after(Clock::time_point now) const noexcept;
 
+    /// @brief The channels that can be opened.
     const Lineup& lineup_;
+    /// @brief Who holds which tuner.
     MultiplexSharing& sharing_;
+    /// @brief Makes the stream of a tuner and the filter of a service.
     ReceptionFactory& factory_;
+    /// @brief The source of lease identifiers.
     RecordingLeaseIds& ids_;
+    /// @brief The bytes a reader may leave unread.
     std::size_t viewer_backlog_;
+    /// @brief The clock of the leases.
     Now now_;
+    /// @brief How long a claim without a reader is kept.
     Clock::duration grace_;
+    /// @brief Serializes the calls and the closing of the streams.
     mutable std::mutex mutex_;
+    /// @brief Wakes what waits for a reception to start or the book to change.
     std::condition_variable_any changed_;
+    /// @brief Counts the changes of the book, so that the thread that retires leases sees them.
     std::size_t generation_ = 0;
+    /// @brief The opens that wait for a reception another open is starting.
     std::size_t waiting_ = 0;
+    /// @brief The reception of each tuner.
     std::vector<std::weak_ptr<Reception>> receptions_;
+    /// @brief What the last reception of each tuner counted.
     std::vector<StreamCounts> last_counts_;
+    /// @brief The observer, or null.
     std::atomic<StreamObserver*> observer_{nullptr};
-    // Calls of the observer in progress; `retire` waits for none.
+    /// @brief The calls of the observer in progress, which `retire` waits for.
     std::atomic<std::size_t> telling_{0};
+    /// @brief Guards the wait of `retire`.
     std::mutex telling_mutex_;
+    /// @brief Wakes `retire` when the last call of the observer ends.
     std::condition_variable told_;
+    /// @brief The port of the filters, or null.
     std::shared_ptr<Diagnostics> diagnostics_;
+    /// @brief Words what happens to receptions and leases.
     StreamLog log_;
+    /// @brief The recordings that hold a tuner.
     RecordingBook recordings_;
-    // Driven under the lock of the opener.
+    /// @brief Paces the warning about an unreadable clock; driven under the lock of the opener.
     mutable RateWindow clock_warnings_{1, std::chrono::minutes(1)};
+    /// @brief The thread that retires the leases whose time ran out; the last member, so that it is joined first.
     std::jthread reaper_;
 };
 

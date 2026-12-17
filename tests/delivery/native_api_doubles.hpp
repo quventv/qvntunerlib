@@ -37,6 +37,8 @@ public:
 /// @brief Answers scan requests as a case sets them and counts what was asked.
 class ScriptedScans final : public application::ScanControl, public application::ScanPlanControl {
 public:
+    using application::ScanPlanControl::start;
+
     /// @inheritdoc
     std::expected<void, application::ScanStartError> start() override
     {
@@ -70,8 +72,8 @@ public:
     std::atomic<unsigned> planned{0};
     /// @brief The plan of the last start of a chosen plan.
     std::shared_ptr<const application::CarrierPlan> last_plan;
+    /// @brief The source of the last start of a chosen plan.
     application::ScanSource last_source;
-    using application::ScanPlanControl::start;
     /// @brief Number of stops asked.
     std::atomic<unsigned> stopped{0};
     /// @brief Guards the members a case changes while requests are served.

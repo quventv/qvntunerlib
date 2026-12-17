@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -29,25 +30,46 @@ namespace {
 /// @brief Serves a list of packets a few at a time, then stays silent for the whole receive timeout.
 class ScriptedTuner final : public ts::Tuner {
 public:
+    /// @brief Takes the packets and how many a receive gives.
+    /// @param duck The context.
+    /// @param packets The packets.
+    /// @param chunk The most packets a receive gives.
     ScriptedTuner(ts::DuckContext& duck, ts::TSPacketVector packets, std::size_t chunk)
         : ts::Tuner(duck), packets_(std::move(packets)), chunk_(chunk) {}
 
+    /// @inheritdoc
     bool open(const ts::UString&, bool) override { open_ = true; return true; }
+    /// @inheritdoc
     bool close(bool) override { open_ = false; return true; }
+    /// @inheritdoc
     bool isOpen() const override { return open_; }
+    /// @inheritdoc
     bool infoOnly() const override { return false; }
+    /// @inheritdoc
     const ts::DeliverySystemSet& deliverySystems() const override { return systems_; }
+    /// @inheritdoc
     ts::UString deviceName() const override { return {}; }
+    /// @inheritdoc
     ts::UString deviceInfo() const override { return {}; }
+    /// @inheritdoc
     ts::UString devicePath() const override { return {}; }
+    /// @inheritdoc
     bool getSignalState(ts::SignalState&) override { return true; }
+    /// @inheritdoc
     bool tune(ts::ModulationArgs&) override { return true; }
+    /// @inheritdoc
     bool start() override { return true; }
+    /// @inheritdoc
     bool stop(bool) override { return true; }
+    /// @inheritdoc
     void abort(bool) override {}
+    /// @inheritdoc
     bool getCurrentTuning(ts::ModulationArgs&, bool) override { return true; }
+    /// @inheritdoc
     void setSignalTimeout(std::chrono::milliseconds) override {}
+    /// @inheritdoc
     void setSignalTimeoutSilent(bool) override {}
+    /// @inheritdoc
     bool setReceiveTimeout(std::chrono::milliseconds timeout) override
     {
         if (refuse_timeouts) { return false; }
@@ -55,13 +77,20 @@ public:
         timeout_ = timeout;
         return true;
     }
+    /// @inheritdoc
     std::chrono::milliseconds receiveTimeout() const override { return timeout_; }
+    /// @inheritdoc
     void setSignalPoll(std::chrono::milliseconds) override {}
+    /// @inheritdoc
     void setDemuxBufferSize(std::size_t) override {}
+    /// @inheritdoc
     void setSinkQueueSize(std::size_t) override {}
+    /// @inheritdoc
     void setReceiverFilterName(const ts::UString&) override {}
+    /// @inheritdoc
     std::ostream& displayStatus(std::ostream& stream, const ts::UString&, bool) override { return stream; }
 
+    /// @inheritdoc
     std::size_t receive(ts::TSPacket* buffer, std::size_t maximum, const ts::AbortInterface*) override
     {
         if (next_ < packets_.size()) {
@@ -77,28 +106,39 @@ public:
     /// @brief The number of packets handed out.
     [[nodiscard]] std::size_t delivered() const noexcept { return next_; }
 
+    /// @brief Whether the tuner refuses to set a receive timeout.
     bool refuse_timeouts = false;
+    /// @brief Whether putting the timeout back throws.
     bool throw_on_restore = false;
+    /// @brief Whether a receive after the last packet waits the whole timeout.
     bool silent_after_end = true;
 
 private:
+    /// @brief The packets.
     ts::TSPacketVector packets_;
+    /// @brief The most packets a receive gives.
     std::size_t chunk_;
+    /// @brief The next packet to give.
     std::size_t next_ = 0;
+    /// @brief The receive timeout.
     std::chrono::milliseconds timeout_{1000};
+    /// @brief Whether the tuner is open.
     bool open_ = true;
+    /// @brief The delivery systems, none.
     ts::DeliverySystemSet systems_;
 };
 
 /// @brief Aborts at once.
 class AbortNow final : public ts::AbortInterface {
 public:
+    /// @inheritdoc
     bool aborting() const override { return true; }
 };
 
 /// @brief Builds a stream of an association table that lists some services, then the programme map of each service that has one.
 /// @param listed The services the association table lists.
 /// @param mapped How many of them, from the first, have a programme map in the stream.
+/// @return The packets.
 ts::TSPacketVector stream_of(unsigned listed, unsigned mapped)
 {
     ts::PAT association(1, true, 1, ts::PID_NIT);
@@ -297,6 +337,7 @@ TEST_CASE("Maps seen in pieces while a scanner reads other tables come out whole
 
     CHECK(programmes.programmes().size() == 3);
 }
+
 TEST_CASE("An acquisition says why it ended, and writes a line for each empty receive", "[tsduck][live][log]")
 {
     ts::DuckContext duck;

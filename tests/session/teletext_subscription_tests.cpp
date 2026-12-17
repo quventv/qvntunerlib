@@ -1,21 +1,23 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <latch>
 #include <iterator>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
@@ -32,6 +34,7 @@ using qvntuner::TeletextEvent;
 
 namespace {
 
+/// @brief The channel the cases subscribe to.
 constexpr std::uint32_t channel = 7;
 
 /// @brief The table of teletext sessions of a session, over scripted streams of a channel that carries teletext.
@@ -45,21 +48,35 @@ public:
     {
     }
 
+    /// @brief The streams the sessions open.
     testing::ScriptedStreams streams;
+    /// @brief The packet identifier of the teletext of the channel.
     testing::FixedPids pids;
+    /// @brief The clock of the system.
     application::SystemSteadyClock steady;
+    /// @brief The clock of the sessions.
     const application::SteadyClock& clock;
+    /// @brief The diagnostics of the sessions.
     application::SilentDiagnostics diagnostics;
+    /// @brief The observer of the sessions.
     testing::SilentSessionObserver observer;
+    /// @brief The sessions.
     application::teletext::TeletextSessions sessions;
 
     /// @brief Subscribes to the channel with a sink.
+    /// @param feed What the subscription is told.
+    /// @param sink The sink.
+    /// @return The subscription.
     [[nodiscard]] std::shared_ptr<session::TeletextSubscription> follow(const qvntuner::TeletextFeed& feed, std::shared_ptr<qvntuner::TeletextSink> sink)
     {
         return follow(feed, std::move(sink), std::make_shared<application::SilentDiagnostics>());
     }
 
     /// @brief Subscribes to the channel with a sink and the port the subscription writes its lines to.
+    /// @param feed What the subscription is told.
+    /// @param sink The sink.
+    /// @param written The port the subscription writes to.
+    /// @return The subscription.
     [[nodiscard]] std::shared_ptr<session::TeletextSubscription> follow(const qvntuner::TeletextFeed& feed, std::shared_ptr<qvntuner::TeletextSink> sink,
         std::shared_ptr<application::Diagnostics> written)
     {
@@ -74,6 +91,7 @@ public:
 /// @brief Keeps the events a subscription delivers, and can hold the delivery or act from inside the sink.
 class Collector final : public qvntuner::TeletextSink {
 public:
+    /// @inheritdoc
     void deliver(const TeletextEvent& event) noexcept override
     {
         {
@@ -89,12 +107,14 @@ public:
         changed_.notify_all();
     }
 
+    /// @brief Makes a delivery wait until `release`.
     void hold()
     {
         const std::scoped_lock lock(mutex_);
         held_ = true;
     }
 
+    /// @brief Lets the held deliveries go.
     void release()
     {
         {
@@ -104,31 +124,46 @@ public:
         changed_.notify_all();
     }
 
+    /// @brief Gets the events delivered so far.
+    /// @return The events, in order.
     [[nodiscard]] std::vector<TeletextEvent> events()
     {
         const std::scoped_lock lock(mutex_);
         return events_;
     }
 
+    /// @brief Counts the events delivered so far.
+    /// @return The count.
     [[nodiscard]] std::size_t count() { return events().size(); }
 
     /// @brief Counts the events the dispatcher has handed over, the one a held sink waits on included.
+    /// @return The count.
     [[nodiscard]] std::size_t entered()
     {
         const std::scoped_lock lock(mutex_);
         return entered_;
     }
 
+    /// @brief What the sink does with each event before it keeps it.
     std::function<void(const TeletextEvent&)> action;
 
 private:
+    /// @brief Guards the fields.
     std::mutex mutex_;
+    /// @brief Signals a change of the hold or of the events.
     std::condition_variable changed_;
+    /// @brief The events delivered.
     std::vector<TeletextEvent> events_;
+    /// @brief How many events were handed over.
     std::size_t entered_ = 0;
+    /// @brief Whether a delivery waits.
     bool held_ = false;
 };
 
+/// @brief Picks the events that hold a body.
+/// @tparam Body The body.
+/// @param events The events.
+/// @return The bodies, in order.
 template <class Body>
 std::vector<const Body*> bodies_of(const std::vector<TeletextEvent>& events)
 {
@@ -140,6 +175,10 @@ std::vector<const Body*> bodies_of(const std::vector<TeletextEvent>& events)
 }
 
 /// @brief Writes a transport stream of many pages, one transport packet each, for a queue to overflow on; a later part starts at `first`.
+/// @param pid The packet identifier.
+/// @param count The number of pages.
+/// @param first The number of the first page.
+/// @return The bytes.
 std::vector<std::uint8_t> many_pages(std::uint16_t pid, unsigned count, unsigned first = 0)
 {
     const testing::TeletextStreamBuilder stream;
@@ -154,6 +193,11 @@ std::vector<std::uint8_t> many_pages(std::uint16_t pid, unsigned count, unsigned
 }
 
 /// @brief Writes the header of one more page, which is what completes the page before it: a page is stored when the next one begins.
+/// @param pid The packet identifier.
+/// @param magazine The magazine.
+/// @param page The page.
+/// @param counter The continuity counter.
+/// @return The bytes.
 std::vector<std::uint8_t> next_header(std::uint16_t pid, unsigned magazine, std::uint8_t page, std::uint8_t counter)
 {
     const testing::TeletextStreamBuilder stream;
@@ -166,6 +210,9 @@ std::vector<std::uint8_t> next_header(std::uint16_t pid, unsigned magazine, std:
 }
 
 /// @brief Appends the bytes of one stream to another.
+/// @param first The first stream.
+/// @param second The second.
+/// @return The two, joined.
 std::vector<std::uint8_t> joined(std::vector<std::uint8_t> first, const std::vector<std::uint8_t>& second)
 {
     first.insert(first.end(), second.begin(), second.end());
@@ -406,9 +453,13 @@ TEST_CASE("Two threads that reserve the last place at once leave one with it and
 TEST_CASE("A subscription ends with the reason of the session of its channel: a stream cut off for being slow, a read that throws, a stream gone silent", "[session][teletext][subscription]")
 {
     using Reason = qvntuner::TeletextEndReason;
+    /// @brief How a channel stops being served.
     enum class Cause { slow, throwing, silent };
+    /// @brief A cause and the reason a subscription ends with.
     struct Case {
+        /// @brief The cause.
         Cause cause;
+        /// @brief The reason expected.
         Reason expected;
     };
     for (const Case each : {Case{Cause::slow, Reason::too_slow}, Case{Cause::throwing, Reason::failed}, Case{Cause::silent, Reason::silent}}) {

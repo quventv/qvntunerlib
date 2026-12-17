@@ -111,10 +111,27 @@ public:
     [[nodiscard]] std::optional<std::size_t> tuner() const;
 
 private:
+    /// @brief Receives the carrier on the tuner until the probe is stopped, revoked or idle, then gives the tuner up.
+    /// @param stop Ends the probe.
+    /// @param lease The tuner of the probe.
+    /// @param carrier The carrier to receive.
+    /// @param stream The reception that publishes the readings.
     void run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier, std::unique_ptr<MultiplexStream> stream);
+
+    /// @brief Asks the thread of the probe to end and waits for it, when there is one.
     void join_worker() noexcept;
+
+    /// @brief Tells whether the caller is the thread of the probe.
+    /// @return True on that thread.
     [[nodiscard]] bool on_worker_thread() const noexcept;
+
+    /// @brief Tells whether nobody read the signal for the idle time.
+    /// @return True when the idle time passed.
     [[nodiscard]] bool idle_for_too_long() const;
+
+    /// @brief Clears the reading, gives the tuner back and marks the probe as ended.
+    /// @param tuner The tuner of the probe.
+    /// @param lease The share to give back.
     void finish(std::size_t tuner, Lease<ProbeClaim> lease);
 
     MultiplexSharing& sharing_;
@@ -123,16 +140,21 @@ private:
     Diagnostics& diagnostics_;
     const SteadyClock& clock_;
     Timing timing_;
-    // Serializes start and stop; the thread never holds it.
+    /// @brief Serializes start and stop; the thread never holds it.
     std::mutex control_;
+    /// @brief Guards the state the thread and the readers share.
     mutable std::mutex mutex_;
+    /// @brief Whether a probe runs.
     bool running_ = false;
+    /// @brief The tuner the probe holds.
     std::size_t tuner_ = 0;
+    /// @brief The instant the signal was last read, or the probe started.
     SteadyClock::time_point last_read_{};
-    // Asked to end by anyone, the probe thread included.
+    /// @brief Asks the probe to end; anyone may, the probe thread included.
     std::stop_source stopping_;
-    // The running probe thread, or none.
+    /// @brief The identifier of the probe thread, or none.
     std::atomic<std::thread::id> worker_id_{};
+    /// @brief The thread of the probe.
     std::jthread worker_;
 };
 

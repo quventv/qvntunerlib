@@ -74,6 +74,7 @@ public:
     ~TransportSource() override { envir().taskScheduler().unscheduleDelayedTask(nextTask()); }
 
 private:
+    /// @inheritdoc
     void doGetNextFrame() override { deliver(); }
 
     static void scheduled(void* data)
@@ -165,12 +166,14 @@ public:
     void release_pending() noexcept { view_.stream.reset(); }
 
 private:
+    /// @inheritdoc
     FramedSource* createNewStreamSource(unsigned session_id, unsigned& bitrate) override
     {
         bitrate = stream_bitrate_kbps;
         return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_, diagnostics_);
     }
 
+    /// @inheritdoc
     RTPSink* createNewRTPSink(Groupsock* groupsock, unsigned char, FramedSource*) override
     {
         return SimpleRTPSink::createNew(envir(), groupsock, mp2t_payload_type, mp2t_clock_hertz, "video", "MP2T", 1, True, False);
@@ -185,6 +188,7 @@ private:
         announce();
     }
 
+    /// @inheritdoc
     Boolean deleteStream(unsigned id, void*& token) override
     {
         cancel_announcement();
@@ -331,6 +335,7 @@ private:
             return view;
         }
 
+        /// @inheritdoc
         void handleCmd_SETUP(RTSPClientConnection* connection, char const*, char const*, char const* request) override
         {
             if (media_) {
@@ -408,11 +413,13 @@ private:
         TaskToken end_task_ = nullptr;
     };
 
+    /// @inheritdoc
     ClientConnection* createNewClientConnection(int socket, const sockaddr_storage& address) override
     {
         return new Connection(*this, socket, address);
     }
 
+    /// @inheritdoc
     ClientSession* createNewClientSession(u_int32_t id) override
     {
         return new Session(*this, id, state_);

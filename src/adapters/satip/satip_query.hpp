@@ -20,11 +20,23 @@ public:
     }
 
 private:
+    /// @inheritdoc
     std::expected<std::string, application::TunerError> visit(const domain::TerrestrialMultiplex& multiplex) override;
+    /// @inheritdoc
     std::expected<std::string, application::TunerError> visit(const domain::CableMultiplex& multiplex) override;
+    /// @inheritdoc
     std::expected<std::string, application::TunerError> visit(const domain::SatelliteMultiplex& multiplex) override;
+    /// @inheritdoc
     std::expected<std::string, application::TunerError> visit(const domain::AtscMultiplex& multiplex) override;
+
+    /// @brief Writes a frequency in megahertz.
+    /// @param hertz The frequency.
+    /// @return The number with the fraction it needs, to six digits.
     [[nodiscard]] std::string megahertz(std::uint64_t hertz) const;
+
+    /// @brief Writes a symbol rate in kilosymbols per second.
+    /// @param symbols The rate in symbols per second.
+    /// @return The number with the fraction it needs, to three digits.
     [[nodiscard]] std::string kilosymbols(std::uint32_t symbols) const;
 };
 

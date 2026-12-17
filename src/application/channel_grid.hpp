@@ -59,6 +59,8 @@ public:
     [[nodiscard]] std::span<const GridChannel> channels() const noexcept { return channels_; }
 
 private:
+    /// @brief Holds the channels of a grid already checked.
+    /// @param channels The channels, block by block.
     explicit ChannelGrid(std::vector<GridChannel> channels) noexcept : channels_(std::move(channels)) {}
 
     std::vector<GridChannel> channels_;

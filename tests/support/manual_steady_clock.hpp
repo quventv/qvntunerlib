@@ -63,10 +63,15 @@ public:
     }
 
 private:
+    /// @brief The ticks the clock reads.
     std::atomic<time_point::rep> ticks_;
+    /// @brief Guards the pauses.
     mutable std::mutex gate_;
+    /// @brief Signals that the clock moved.
     mutable std::condition_variable_any moved_;
+    /// @brief Signals that a caller paused.
     mutable std::condition_variable_any entered_;
+    /// @brief How many pauses callers made.
     mutable std::size_t pauses_ = 0;
 };
 

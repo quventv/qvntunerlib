@@ -1,8 +1,9 @@
-#include <array>
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/satip/satip_frame_check.hpp"
@@ -14,10 +15,14 @@ using Clock = application::DropReport::Clock;
 
 namespace {
 
+/// @brief The instant the cases start at.
 constexpr Clock::time_point start{std::chrono::seconds(1000)};
+/// @brief The size of a transport packet.
 constexpr std::size_t packet = 188;
 
 /// @brief Makes a buffer of whole packets, each with its sync byte.
+/// @param count The number of packets.
+/// @return The buffer.
 std::vector<std::uint8_t> packets(std::size_t count)
 {
     std::vector<std::uint8_t> bytes(count * packet, 0xFF);

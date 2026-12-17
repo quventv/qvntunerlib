@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,9 @@ using qvntuner::Error;
 
 namespace {
 
+/// @brief Parses a carrier and fails the case when it is refused.
+/// @param text The spelling.
+/// @return The carrier.
 CarrierSpec carrier(const char* text)
 {
     auto parsed = CarrierSpec::parse(text);

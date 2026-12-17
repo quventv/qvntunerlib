@@ -24,6 +24,7 @@ public:
     }
 
 private:
+    /// @brief What every probe answers.
     TunerError failure_;
 };
 

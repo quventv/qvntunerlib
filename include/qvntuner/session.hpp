@@ -19,13 +19,13 @@
 #include "qvntuner/events.hpp"
 #include "qvntuner/export.hpp"
 #include "qvntuner/guide.hpp"
+#include "qvntuner/health.hpp"
 #include "qvntuner/logo.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/selection.hpp"
-#include "qvntuner/teletext.hpp"
-#include "qvntuner/health.hpp"
 #include "qvntuner/service.hpp"
+#include "qvntuner/teletext.hpp"
 #include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
@@ -315,6 +315,7 @@ public:
     /// @param identity The identity of the service.
     /// @return Nothing, or `Error::logo_absent` when the archive held none, or `Error::tuner_failed` when the storage failed.
     [[nodiscard]] std::expected<void, Error> remove_channel_logo(const ChannelIdentity& identity);
+
     /// @brief Lists the recording leases that are held.
     /// @return The leases, in the order they were taken, or `Error::recording_disabled` when the session offers none.
     [[nodiscard]] std::expected<std::vector<RecordingLeaseInfo>, Error> recording_leases() const;
@@ -475,4 +476,5 @@ private:
 
     std::unique_ptr<State> state_;
 };
+
 } // namespace qvntuner

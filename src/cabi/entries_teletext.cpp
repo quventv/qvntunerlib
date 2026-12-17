@@ -33,6 +33,8 @@ namespace {
 constexpr std::chrono::milliseconds longest_wait{QVN_TELETEXT_LONGEST_WAIT_MS};
 
 /// @brief Makes the wait of a call from the milliseconds the caller gave.
+/// @param milliseconds What the caller asked.
+/// @return The wait, at most `longest_wait`.
 std::chrono::milliseconds wait_of(uint32_t milliseconds) noexcept
 {
     return (std::min)(std::chrono::milliseconds{milliseconds}, longest_wait);

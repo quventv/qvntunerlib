@@ -1,11 +1,10 @@
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
 #include <optional>
-#include <stop_token>
 #include <thread>
-#include <utility>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/silent_diagnostics.hpp"
 #include "application/teletext/page_lookup.hpp"
@@ -21,6 +20,8 @@ using qvn::testing::CountingClock;
 namespace {
 
 /// @brief Makes a page of the magazine 8 and the number 0x88 with a sub-code.
+/// @param subcode The sub-code.
+/// @return The page.
 TeletextPage sub_page(std::uint16_t subcode)
 {
     auto header = testing::TeletextPageBuilder{}.plain_header(8, 0x88);
@@ -28,17 +29,25 @@ TeletextPage sub_page(std::uint16_t subcode)
     return TeletextPage(header, std::nullopt);
 }
 
+/// @brief Holds a cache, a clock a case moves and a lookup that reads it.
 struct Rig {
     Rig() = default;
     Rig(const Rig&) = delete;
     Rig& operator=(const Rig&) = delete;
 
+    /// @brief Takes the lines of the cache.
     application::SilentDiagnostics diagnostics;
+    /// @brief The cache the lookup reads.
     TeletextPageCache cache{diagnostics};
+    /// @brief The clock the lookup reads.
     CountingClock clock;
+    /// @brief The lookup under test.
     TeletextPageLookup lookup{clock};
 };
 
+/// @brief Makes the key of the page of the magazine 8 and the number 0x88.
+/// @param subcode The sub-code.
+/// @return The key.
 constexpr TeletextPageKey key_of(std::uint16_t subcode) { return {8, 0x88, subcode}; }
 
 } // namespace

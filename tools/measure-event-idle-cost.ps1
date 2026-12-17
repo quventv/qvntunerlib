@@ -69,8 +69,17 @@ $keepAliveSeconds = 15
 $perThread = $IsWindows
 $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 
-# Quotes one argument for a process command line.
 function Format-Argument {
+    <#
+    .SYNOPSIS
+    Quotes one argument for a process command line.
+
+    .PARAMETER Text
+    The argument.
+
+    .OUTPUTS
+    The argument, quoted when it holds a space or a quotation mark.
+    #>
     param([string]$Text)
     if ($Text -notmatch '[\s"]' -and $Text -ne '') { return $Text }
     $escaped = $Text -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1'
@@ -78,6 +87,16 @@ function Format-Argument {
 }
 
 function Get-Sample {
+    <#
+    .SYNOPSIS
+    Reads the processor time, the threads and the memory of the host.
+
+    .PARAMETER Process
+    The host process.
+
+    .OUTPUTS
+    An object with the processor seconds, the seconds of each thread, the working set and the thread count.
+    #>
     param([System.Diagnostics.Process]$Process)
     $Process.Refresh()
     $threads = @{}
@@ -90,6 +109,22 @@ function Get-Sample {
 }
 
 function Measure-Phase {
+    <#
+    .SYNOPSIS
+    Samples the host before and after a wait and reports the cost of the phase.
+
+    .PARAMETER Process
+    The host process.
+
+    .PARAMETER Name
+    The name of the phase.
+
+    .PARAMETER Length
+    The seconds to wait between the samples.
+
+    .OUTPUTS
+    An object with the phase, the seconds, the percent of one core, the threads, the memory and the busiest threads.
+    #>
     param([System.Diagnostics.Process]$Process, [string]$Name, [int]$Length)
     $before = Get-Sample $Process
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -110,6 +145,25 @@ function Measure-Phase {
 }
 
 function Read-Ready {
+    <#
+    .SYNOPSIS
+    Waits for the line in which the host announces that it serves.
+
+    .PARAMETER Process
+    The host process.
+
+    .PARAMETER OutputFile
+    The file the host writes its output to.
+
+    .PARAMETER ErrorFile
+    The file the host writes its errors to.
+
+    .PARAMETER Timeout
+    The seconds to wait.
+
+    .OUTPUTS
+    The announcement, read from its JSON.
+    #>
     param([System.Diagnostics.Process]$Process, [string]$OutputFile, [string]$ErrorFile, [int]$Timeout)
     $deadline = [datetime]::UtcNow.AddSeconds($Timeout)
     while ([datetime]::UtcNow -lt $deadline) {
@@ -128,6 +182,22 @@ function Read-Ready {
 }
 
 function Wait-ScanEnd {
+    <#
+    .SYNOPSIS
+    Starts a scan and waits until it ends.
+
+    .PARAMETER Client
+    The client that carries the token.
+
+    .PARAMETER Api
+    The base address of the interface.
+
+    .PARAMETER Timeout
+    The seconds to wait.
+
+    .OUTPUTS
+    The status of the scan once it no longer runs.
+    #>
     param([System.Net.Http.HttpClient]$Client, [string]$Api, [int]$Timeout)
     $deadline = [datetime]::UtcNow.AddSeconds($Timeout)
     $none = [System.Net.Http.StringContent]::new('', [System.Text.Encoding]::UTF8, 'application/json')
@@ -142,6 +212,19 @@ function Wait-ScanEnd {
 }
 
 function Open-EventStream {
+    <#
+    .SYNOPSIS
+    Opens one stream of events and reads its greeting.
+
+    .PARAMETER Client
+    The client that has no timeout.
+
+    .PARAMETER Api
+    The base address of the interface.
+
+    .OUTPUTS
+    An object with the response and the stream, both to be disposed.
+    #>
     param([System.Net.Http.HttpClient]$Client, [string]$Api)
     $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, "$Api/events")
     $request.Headers.Accept.ParseAdd('text/event-stream')

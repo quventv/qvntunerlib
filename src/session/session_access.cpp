@@ -21,6 +21,8 @@ constexpr std::chrono::milliseconds no_lock_wait{0};
 constexpr std::chrono::milliseconds longest_lock_wait{qvn::application::maximum_lock_wait_ms};
 
 /// @brief Determines whether a wait for a tuner lies in the interval the options document: more than zero, at most sixty seconds.
+/// @param wait The wait.
+/// @return `true` if it does; otherwise, `false`.
 constexpr bool lock_wait_in_range(std::chrono::milliseconds wait) noexcept
 {
     return wait > no_lock_wait && wait <= longest_lock_wait;
@@ -64,6 +66,7 @@ std::expected<Session, Error> SessionAccess::compose(qvn::session::SessionDepend
     if (dependencies.backend->tuners() == 0) { return std::unexpected(Error::backend_unavailable); }
     return Session(std::make_shared<Session::State>(std::move(dependencies), options, std::move(plan)));
 }
+
 std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& session, std::uint32_t channel,
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const
 {
@@ -103,6 +106,7 @@ RecordingLease SessionAccess::lease_of(const Session& session, const qvn::applic
 {
     return RecordingLease(std::make_unique<RecordingLease::State>(lease.id, lease.channel, lease.tuner, LeaseReturn(session, lease.id), session.state_->diagnostics));
 }
+
 std::optional<SessionAccess::Hold> SessionAccess::hold(const Session& session) const noexcept
 {
     if (!session.state_) { return std::nullopt; }

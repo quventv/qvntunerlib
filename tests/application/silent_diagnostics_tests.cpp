@@ -1,6 +1,7 @@
-#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <format>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/silent_diagnostics.hpp"
 
@@ -11,19 +12,27 @@ namespace {
 
 /// @brief A value whose formatting is observable, so a case can tell that a line was never formatted.
 struct Probe {
+    /// @brief How many times a value was formatted.
     inline static int formatted = 0;
 };
 
 } // namespace
 
+/// @brief Formats a probe, and counts it.
 template <>
 struct std::formatter<Probe> {
+    /// @brief Reads the format specification, which is empty.
+    /// @param context The context.
+    /// @return The start of the text.
     template <typename ParseContext>
     constexpr auto parse(ParseContext& context)
     {
         return context.begin();
     }
 
+    /// @brief Writes the value and counts it.
+    /// @param context The context.
+    /// @return The end of the text written.
     template <typename Context>
     auto format(const Probe&, Context& context) const -> typename Context::iterator
     {

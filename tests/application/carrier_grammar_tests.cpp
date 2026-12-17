@@ -1,6 +1,3 @@
-#include "application/carrier_grammar.hpp"
-#include "application/multiplex_key.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -8,7 +5,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+
 #include <catch2/catch_test_macros.hpp>
+
+#include "application/carrier_grammar.hpp"
+#include "application/multiplex_key.hpp"
 
 using namespace qvn;
 
@@ -148,15 +149,24 @@ TEST_CASE("Explicit plans deduplicate equivalent spellings but keep different ca
 }
 
 namespace {
+
 /// @brief Supplies a grammar spelling for each multiplex leaf.
 class CarrierSpelling final : public domain::MultiplexVisitor<std::string_view> {
 public:
+    /// @inheritdoc
     std::string_view visit(const domain::TerrestrialMultiplex&) override { return "t:546000000"; }
+
+    /// @inheritdoc
     std::string_view visit(const domain::CableMultiplex&) override { return "c:546000000:6900000"; }
+
+    /// @inheritdoc
     std::string_view visit(const domain::SatelliteMultiplex&) override { return "s:11700000000:v:27500000:2"; }
+
+    /// @inheritdoc
     std::string_view visit(const domain::AtscMultiplex&) override { return "a:546000000"; }
 };
-}
+
+} // namespace
 
 TEST_CASE("Every multiplex leaf has a carrier spelling that recreates its identity", "[carrier][contract]")
 {

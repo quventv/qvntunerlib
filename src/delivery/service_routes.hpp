@@ -31,8 +31,11 @@ public:
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief The line-up served.
     const application::LineupSource& lineup_;
+    /// @brief Says which logo each channel has.
     const application::LogoCatalogue& logos_;
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

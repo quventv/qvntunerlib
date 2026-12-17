@@ -3,11 +3,12 @@
 
 #include "application/handled_exception.hpp"
 
-
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
 
@@ -19,20 +20,31 @@
 namespace qvn::host {
 namespace {
 
-/// @brief The waits the service manager is told of while the host starts and stops, in milliseconds.
+/// @brief The wait the service manager is told of while the host starts, in milliseconds.
 constexpr DWORD start_hint_ms = 60000;
+/// @brief The wait the service manager is told of while the host stops, in milliseconds.
 constexpr DWORD stop_hint_ms = 5000;
-/// @brief The longest a service is waited for to stop before its removal, and the pause between two looks.
+/// @brief The longest a service is waited for to stop before its removal.
 constexpr std::chrono::seconds removal_wait{5};
+/// @brief The pause between two looks at a service that is stopping.
 constexpr std::chrono::milliseconds removal_poll{50};
 
+/// @brief The name of the service.
 constexpr wchar_t service_name[] = L"qvntuner";
 
+/// @brief Closes a handle of the service manager.
 struct CloseService final {
+    /// @brief Closes the handle.
+    /// @param handle The handle.
     void operator()(SC_HANDLE handle) const noexcept { CloseServiceHandle(handle); }
 };
+/// @brief Owns a handle of the service manager that is closed when it goes.
 using ServiceHandle = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, CloseService>;
 
+/// @brief Words a refusal of the service manager.
+/// @param operation What was asked.
+/// @param code The Windows error.
+/// @return A sentence that asks for elevation when it was denied, and names the error otherwise.
 [[nodiscard]] std::string manager_error(std::string_view operation, DWORD code)
 {
     return code == ERROR_ACCESS_DENIED ? std::string(operation) + " requires Windows administrator elevation"
@@ -42,8 +54,12 @@ using ServiceHandle = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, CloseSer
 /// @brief Runs until SCM asks the service to stop and publishes SCM status transitions.
 class ScmLifecycle final : public application::HostLifecycle {
 public:
+    /// @brief Makes the lifecycle.
+    /// @param signal Set by the signal handlers; it outlives the lifecycle.
     explicit ScmLifecycle(const std::atomic_bool& signal) : signal_(signal) {}
 
+    /// @brief Registers the handler of the controls and tells the manager the start is pending.
+    /// @return `true` if both were done; otherwise, `false`.
     [[nodiscard]] bool register_handler()
     {
         handle_ = RegisterServiceCtrlHandlerExW(service_name, &ScmLifecycle::control, this);
@@ -65,6 +81,8 @@ public:
         return signal_.load(std::memory_order_relaxed) || stop_.load(std::memory_order_relaxed);
     }
 
+    /// @brief Tells the manager the service stopped.
+    /// @param outcome The exit status of the host; zero for none.
     void finish(int outcome)
     {
         const std::scoped_lock lock(mutex_);
@@ -72,6 +90,10 @@ public:
     }
 
 private:
+    /// @brief Takes a control of the manager: a stop or a shutdown sets the flag, an interrogation is answered.
+    /// @param code The control.
+    /// @param context The lifecycle.
+    /// @return The result the manager reads.
     static DWORD WINAPI control(DWORD code, DWORD, LPVOID, LPVOID context)
     {
         auto& self = *static_cast<ScmLifecycle*>(context);
@@ -88,6 +110,10 @@ private:
         return ERROR_CALL_NOT_IMPLEMENTED;
     }
 
+    /// @brief Tells the manager the state of the service.
+    /// @param state The state.
+    /// @param outcome The exit status of the host; zero for none.
+    /// @return `true` if the manager took it; otherwise, `false`.
     [[nodiscard]] bool status(DWORD state, int outcome)
     {
         current_ = {};
@@ -101,22 +127,32 @@ private:
         return SetServiceStatus(handle_, &current_) != FALSE;
     }
 
+    /// @brief Set by the signal handlers.
     const std::atomic_bool& signal_;
+    /// @brief Set when the manager asks to stop.
     std::atomic_bool stop_ = false;
+    /// @brief The handle the state is told through.
     SERVICE_STATUS_HANDLE handle_ = nullptr;
+    /// @brief The state last told.
     SERVICE_STATUS current_{};
+    /// @brief Serializes the controls and the states.
     std::mutex mutex_;
 };
 
+/// @brief What the entry of the service needs and what it brings back.
 struct ServiceDispatch final {
+    /// @brief Set by the signal handlers.
     const std::atomic_bool& signal;
+    /// @brief The host body.
     const PlatformService::RunHost& run;
+    /// @brief The exit status of the host or the refusal.
     std::expected<int, std::string> outcome = 1;
 };
 
-// SCM supplies no context to its service-main callback.
+/// @brief The dispatch of the service in progress; the manager supplies no context to its entry.
 ServiceDispatch* active_dispatch = nullptr;
 
+/// @brief The entry of the service: registers with the manager and runs the host.
 void WINAPI service_main(DWORD, LPWSTR*)
 {
     auto& dispatch = *active_dispatch;

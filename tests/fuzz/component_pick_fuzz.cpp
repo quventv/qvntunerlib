@@ -19,12 +19,14 @@ using qvn::application::ComponentPick;
 using qvn::application::ComponentPicks;
 
 /// @brief Stops the run when a property of the selection fails.
+/// @param holds Whether the property holds.
 void require(bool holds)
 {
     if (!holds) { std::abort(); }
 }
 
-/// @brief Tells whether a list the library accepted keeps every promise of its type, whatever route made it.
+/// @brief Stops the run unless a list the library accepted keeps every promise of its type, whatever route made it.
+/// @param list The list.
 void keeps_its_promises(const ComponentPicks& list)
 {
     const auto& picks = list.picks();
@@ -50,6 +52,8 @@ void keeps_its_promises(const ComponentPicks& list)
 }
 
 /// @brief Decides, without the code under test, whether `make` ought to accept a list.
+/// @param picks The picks.
+/// @return `true` if it ought to; otherwise `false`.
 bool acceptable(const std::vector<ComponentPick>& picks)
 {
     if (picks.empty() || picks.size() > ComponentPicks::most) { return false; }
@@ -71,6 +75,9 @@ bool acceptable(const std::vector<ComponentPick>& picks)
 }
 
 /// @brief Reads the bytes as picks: a class that may lie beyond the enumeration, a language that is often right and an identifier that is often in range.
+/// @param data The bytes.
+/// @param size The number of bytes.
+/// @return The picks.
 std::vector<ComponentPick> picks_from(const std::uint8_t* data, std::size_t size)
 {
     std::vector<ComponentPick> picks;
@@ -93,6 +100,10 @@ std::vector<ComponentPick> picks_from(const std::uint8_t* data, std::size_t size
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     // Text accepted reads back to itself.

@@ -49,6 +49,7 @@ public:
     [[nodiscard]] const ts::TunerPtrVector& tuners() const noexcept { return tuners_; }
 
 private:
+    /// @brief Closes every tuner of the list, once each.
     void close() noexcept
     {
         for (const auto& tuner : tuners_) {

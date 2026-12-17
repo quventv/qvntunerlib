@@ -46,10 +46,15 @@ public:
     }
 
 private:
+    /// @brief The bit of the state of an identifier that says a packet of it was seen.
     static constexpr std::uint8_t seen_bit = 0x80;
+    /// @brief The bit that says the last packet of the identifier repeated the one before it.
     static constexpr std::uint8_t repeated_bit = 0x40;
+    /// @brief The packet identifiers there are.
     static constexpr std::size_t identifiers = domain::PacketId::limit;
 
+    /// @brief Checks the continuity counter of one whole packet against the last one of its identifier.
+    /// @param packet The packet.
     void check_packet(std::span<const std::uint8_t> packet)
     {
         const std::span<const std::uint8_t, domain::transport_packet_size> whole(packet);
@@ -80,10 +85,15 @@ private:
         state = static_cast<std::uint8_t>(seen_bit | counter);
     }
 
+    /// @brief Cuts the bytes into whole packets.
     TransportAligner aligner_;
+    /// @brief The last counter of each identifier, with the seen and repeated bits.
     std::array<std::uint8_t, identifiers> states_{};
+    /// @brief The bytes delivered.
     std::atomic<std::uint64_t> bytes_{0};
+    /// @brief The continuity errors found.
     std::atomic<std::uint64_t> errors_{0};
+    /// @brief The packets flagged as errors.
     std::atomic<std::uint64_t> flagged_{0};
 };
 

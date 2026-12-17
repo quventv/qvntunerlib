@@ -14,6 +14,12 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief Makes the passport the probe answers with.
+/// @param ordinal The ordinal of the device.
+/// @param result The result of the topology step.
+/// @param platform The platform that read it.
+/// @param statistics The result of the statistics step.
+/// @return The passport.
 DevicePassport passport_of(std::size_t ordinal, ProbeResult result = ProbeResult::ok, PassportPlatform platform = PassportPlatform::windows,
     ProbeResult statistics = ProbeResult::ok)
 {
@@ -26,8 +32,10 @@ DevicePassport passport_of(std::size_t ordinal, ProbeResult result = ProbeResult
 /// @brief Counts the reads and answers what it was told to.
 class CountingProbe final : public DeviceCapabilityProbe {
 public:
+    /// @inheritdoc
     [[nodiscard]] PassportSupport support() const noexcept override { return support_; }
 
+    /// @inheritdoc
     [[nodiscard]] std::expected<DevicePassport, TunerError> probe(const TunerDevice&, std::size_t ordinal) const override
     {
         ++reads;
@@ -35,14 +43,23 @@ public:
         return passport_of(ordinal, step, platform, statistics);
     }
 
+    /// @brief The reads made.
     mutable std::size_t reads = 0;
+    /// @brief The refusal to answer with, or none.
     std::optional<TunerError> refusal;
+    /// @brief The result of the topology step.
     ProbeResult step = ProbeResult::ok;
+    /// @brief The platform that read the passport.
     PassportPlatform platform = PassportPlatform::windows;
+    /// @brief The result of the statistics step.
     ProbeResult statistics = ProbeResult::ok;
+    /// @brief What the probe says of passports.
     PassportSupport support_ = PassportSupport::read;
 };
 
+/// @brief Makes a device of a name.
+/// @param name The name.
+/// @return The device.
 TunerDevice device_named(const std::string& name)
 {
     return TunerDevice{name, "", {"DVB-T"}, 0x2040, 0x8268};

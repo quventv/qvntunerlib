@@ -1,16 +1,25 @@
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include "../support/scratch_path.hpp"
-#include "../support/present.hpp"
-#include <catch2/matchers/catch_matchers_string.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
 
+#include "../support/present.hpp"
+#include "../support/scratch_path.hpp"
 #include "host/file_guide_persistence.hpp"
 #include "host/snapshot_files.hpp"
 
@@ -22,40 +31,60 @@ namespace fs = std::filesystem;
 using application::GuideEvent;
 using domain::ServiceId;
 
+/// @brief The instant the events are placed around.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
+/// @brief A store over a folder of its own, a log it keeps and the file it writes.
 class Fixture final {
 public:
+    /// @brief Makes the folder and opens the store.
     Fixture() : directory(qvn::testing::ScratchPath("qvn-guide").path()),
         logger(std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages))), store(directory, logger)
     {
         logger->set_level(spdlog::level::trace);
         if (!fs::create_directory(directory)) { throw std::runtime_error("cannot create guide fixture directory"); }
     }
+    /// @brief Removes the folder.
     ~Fixture()
     {
         std::error_code ignored;
         fs::permissions(directory, fs::perms::owner_all, fs::perm_options::add, ignored);
         fs::remove_all(directory, ignored);
     }
+    /// @brief Gets the snapshot file.
+    /// @return The path.
     [[nodiscard]] fs::path file() const { return directory / "guide.json"; }
+    /// @brief Writes the snapshot file.
+    /// @param text The bytes.
     void write(const std::string& text) const { std::ofstream(file(), std::ios::binary) << text; }
+    /// @brief Reads the snapshot file.
+    /// @return The bytes.
     [[nodiscard]] std::string bytes() const
     {
         std::ifstream input(file(), std::ios::binary);
         return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     }
+    /// @brief The folder.
     fs::path directory;
+    /// @brief The lines the logger wrote.
     std::ostringstream messages;
+    /// @brief The logger of the store.
     std::shared_ptr<spdlog::logger> logger;
+    /// @brief The store.
     host::FileGuidePersistence store;
 };
 
+/// @brief Makes an event.
+/// @param id The identifier.
+/// @param title The title.
+/// @return The event.
 GuideEvent event(std::uint16_t id, std::string title = "Titolo")
 {
     return GuideEvent{8572, 203, ServiceId(1551), id, noon + 1h, 30min, std::move(title), "Breve"};
 }
 
+/// @brief Makes an event with every detail.
+/// @return The event.
 GuideEvent detailed()
 {
     auto described = event(7);
@@ -64,6 +93,18 @@ GuideEvent detailed()
     described.details.ratings = {{"ITA", 5}, {"DEU", 15}};
     described.details.components = {{5, 0x0B, 3, "ita"}, {2, 3, 4, ""}};
     return described;
+}
+
+/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
+/// @return The limits.
+host::GuideSnapshotLimits small_limits()
+{
+    host::GuideSnapshotLimits limits;
+    limits.bytes = std::size_t{1024} * 1024;
+    limits.events = 4;
+    limits.text = 64;
+    limits.entries = 3;
+    return limits;
 }
 
 } // namespace
@@ -133,8 +174,11 @@ TEST_CASE("One field outside its contract refuses the whole snapshot", "[host][g
     Fixture source;
     REQUIRE(source.store.save(std::vector{detailed()}, noon).has_value());
     const auto valid = source.bytes();
+    /// @brief A change of the text of a valid snapshot.
     struct Spoil {
+        /// @brief The text to replace.
         const char* from;
+        /// @brief The text it becomes.
         const char* to;
     };
     const Spoil spoils[]{
@@ -339,20 +383,6 @@ TEST_CASE("More events than the bound are refused before anything is written", "
     CHECK(saved.error() == application::GuideSaveFailure::too_large);
     CHECK_FALSE(fs::exists(fixture.file()));
 }
-namespace {
-
-/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
-host::GuideSnapshotLimits small_limits()
-{
-    host::GuideSnapshotLimits limits;
-    limits.bytes = std::size_t{1024} * 1024;
-    limits.events = 4;
-    limits.text = 64;
-    limits.entries = 3;
-    return limits;
-}
-
-} // namespace
 
 TEST_CASE("The limits of the host are the ones its documentation states", "[host][guide][persistence][bounds]")
 {

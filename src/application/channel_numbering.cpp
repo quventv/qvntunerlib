@@ -7,6 +7,9 @@ namespace qvn::application {
 
 namespace {
 
+/// @brief Names the DVB triple of a service as a value that compares.
+/// @param service The service.
+/// @return The network, the stream and the service identifiers.
 auto identity_of(const ScannedService& service)
 {
     return std::tuple(service.original_network, service.transport_stream, service.service.value());

@@ -80,8 +80,14 @@ public:
     [[nodiscard]] std::filesystem::path environment_file() const;
 
 private:
+    /// @brief Holds paths already checked.
+    /// @param executable The executable to start.
+    /// @param configuration The configuration it reads.
     ServiceDefinition(std::filesystem::path executable, std::filesystem::path configuration);
+
+    /// @brief The executable to start.
     std::filesystem::path executable_;
+    /// @brief The configuration it reads.
     std::filesystem::path configuration_;
 };
 

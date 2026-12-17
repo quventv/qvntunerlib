@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@ namespace {
 /// @brief What the next array allocated without throwing does.
 enum class Allocation { normal, poisoned, refused };
 
+/// @brief How the arrays of this thread are allocated now.
 thread_local Allocation allocation = Allocation::normal;
 /// @brief The arrays of this thread asked for without throwing since the scope began.
 thread_local std::size_t asked = 0;
@@ -23,11 +25,15 @@ thread_local std::size_t asked = 0;
 /// @brief Sets how the arrays of this thread are allocated for the scope.
 class Allocating final {
 public:
+    /// @brief Starts the scope.
+    /// @param next How the arrays are allocated until the scope ends.
     explicit Allocating(Allocation next) noexcept
     {
         allocation = next;
         asked = 0;
     }
+
+    /// @brief Ends the scope.
     ~Allocating() { allocation = Allocation::normal; }
     Allocating(const Allocating&) = delete;
     Allocating& operator=(const Allocating&) = delete;
@@ -35,16 +41,26 @@ public:
 
 /// @brief Keeps what a subscription's function was given and whether the lines ended in a null pointer.
 struct Heard {
+    /// @brief What a case reads of an event.
     struct Event {
+        /// @brief The kind of the event.
         std::uint32_t kind;
+        /// @brief How many events were missed.
         std::uint64_t missed;
+        /// @brief The sequence of the event in its subscription.
         std::uint64_t event_sequence;
+        /// @brief The number of lines of the cue.
         std::uint32_t line_count;
+        /// @brief Whether the lines ended in a null pointer.
         bool terminated;
     };
 
+    /// @brief The events, in order.
     std::vector<Event> events;
 
+    /// @brief The function the library calls.
+    /// @param user The `Heard` of the case.
+    /// @param event The record, valid during the call only.
     static void take(void* user, const qvn_teletext_event* event)
     {
         static_cast<Heard*>(user)->events.push_back({event->kind, event->missed, event->event_sequence, event->line_count,
@@ -55,6 +71,7 @@ struct Heard {
 /// @brief Keeps the lines written to it.
 class Lines final : public qvntuner::LogSink {
 public:
+    /// @inheritdoc
     void write(Level level, std::string_view message) noexcept override
     {
         try {
@@ -65,7 +82,9 @@ public:
         }
     }
 
+    /// @brief The levels of the lines, in order.
     std::vector<Level> levels;
+    /// @brief The texts of the lines, in order.
     std::vector<std::string> texts;
 };
 

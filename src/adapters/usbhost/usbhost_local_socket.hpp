@@ -61,6 +61,7 @@ public:
     LocalSocket() = default;
     LocalSocket(const LocalSocket&) = delete;
     LocalSocket& operator=(const LocalSocket&) = delete;
+    /// @brief Closes the socket and, on Windows, releases the socket runtime this object started.
     ~LocalSocket()
     {
         if (socket_ != invalid_socket) {
@@ -239,6 +240,7 @@ private:
         return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
 #endif
     }
+
     /// @brief Waits until the socket is readable or writable, resuming after a signal.
     /// @param waiting Direction to wait for.
     /// @param deadline Wait deadline.
@@ -288,6 +290,7 @@ private:
     }
 
     /// @brief Tells whether the last call failed because a signal came in.
+    /// @return True when it did.
     [[nodiscard]] bool interrupted() const noexcept
     {
 #if defined(_WIN32)
@@ -298,6 +301,7 @@ private:
     }
 
     /// @brief Tells whether the last receive failed only because nothing was there yet or a signal came in.
+    /// @return True when it did.
     [[nodiscard]] bool receive_again() const noexcept
     {
 #if defined(_WIN32)
@@ -336,10 +340,13 @@ private:
         }
     }
 
+    /// @brief The socket, or the invalid one before a connect.
     NativeSocket socket_ = invalid_socket;
 #if defined(_WIN32)
+    /// @brief Whether this object started the socket runtime.
     bool initialized_ = false;
 #endif
+    /// @brief The bytes received and not yet read as a line or as packets.
     std::string pending_;
     // Unwritten: a receive fills it before it is read.
     std::unique_ptr<char[]> chunk_ = std::make_unique_for_overwrite<char[]>(stream_chunk_bytes);

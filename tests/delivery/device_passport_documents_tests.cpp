@@ -1,3 +1,7 @@
+#include <cstdint>
+#include <optional>
+#include <string>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
@@ -11,11 +15,16 @@ using application::DeviceText;
 
 namespace {
 
+/// @brief Makes the passport of a device with nothing read beyond its model.
+/// @return The passport.
 DevicePassport bare()
 {
     return qvn::testing::bare_passport();
 }
 
+/// @brief Writes a passport as a document and parses it.
+/// @param passport The passport.
+/// @return The document.
 nlohmann::json described(const DevicePassport& passport)
 {
     return nlohmann::json::parse(application::DevicePassportDocuments().describe(passport, "1.2.3"));

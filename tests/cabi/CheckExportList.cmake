@@ -1,11 +1,10 @@
 # Refuses a header and export list that differ.
 # Arguments: HEADER and EXPORTS.
 cmake_minimum_required(VERSION 3.31)
+include("${CMAKE_CURRENT_LIST_DIR}/../support/ListSafe.cmake")
 
 file(READ "${HEADER}" header)
-string(REPLACE ";" "<semi>" header "${header}")
-string(REPLACE "[" "<lb>" header "${header}")
-string(REPLACE "]" "<rb>" header "${header}")
+list_safe_text("${header}" header)
 string(REPLACE "\n" ";" lines "${header}")
 set(declared)
 foreach(line IN LISTS lines)

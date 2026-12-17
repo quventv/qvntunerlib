@@ -39,7 +39,9 @@ public:
     }
 
 private:
+    /// @brief Guards the kinds.
     mutable std::mutex mutex_;
+    /// @brief The kind of each event heard, in order.
     std::vector<std::optional<qvntuner::EventKind>> kinds_;
 };
 

@@ -1,19 +1,22 @@
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <mutex>
-
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/null_sink.h>
 
 #include "../support/discard.hpp"
 #include "../support/present.hpp"
+#include "application/log_failure_counter.hpp"
 #include "fake_backend.hpp"
 #include "host/owned_cached_probe.hpp"
 #include "host/owned_quirked_probe.hpp"
@@ -29,18 +32,22 @@ namespace {
 /// @brief Keeps the lines the library writes.
 class RecordingSink final : public qvntuner::LogSink {
 public:
+    /// @inheritdoc
     void write(Level level, std::string_view message) noexcept override
     {
         const std::scoped_lock lock(mutex);
         lines.emplace_back(level, std::string(message));
     }
 
+    /// @brief Guards the lines.
     std::mutex mutex;
+    /// @brief The lines, in order.
     std::vector<std::pair<Level, std::string>> lines;
 };
 
 /// @brief A catalogue of four backends: one that opens, one with no tuner, one that is never made and one whose making throws.
 struct Fixture {
+    /// @brief Adds the four backends to the catalogue.
     Fixture()
     {
         catalogue.add("fake", [this](const application::BackendRequest& request) {
@@ -62,7 +69,11 @@ struct Fixture {
         });
     }
 
+    /// @brief Makes an opener over the catalogue.
+    /// @return The opener.
     [[nodiscard]] host::SessionOpener opener() const { return host::SessionOpener(catalogue, nullptr); }
+    /// @brief Makes an opener over a catalogue that lacks a backend of the build.
+    /// @return The opener.
     [[nodiscard]] host::SessionOpener partial_opener() const
     {
         auto partial = catalogue;
@@ -70,18 +81,37 @@ struct Fixture {
         return host::SessionOpener(std::move(partial), nullptr);
     }
 
+    /// @brief The state the fake backends share.
     std::shared_ptr<testing::FakeBackendState> state = std::make_shared<testing::FakeBackendState>();
+    /// @brief The catalogue.
     session::BackendCatalogue catalogue;
+    /// @brief How many backends were made.
     std::atomic<int> made{0};
+    /// @brief The source the last backend was told.
     std::string source;
+    /// @brief The wait the last backend was told.
     std::chrono::milliseconds wait{};
 };
 
+/// @brief Makes options that name a backend.
+/// @param backend The name.
+/// @return The options.
 qvntuner::Options options_for(std::string backend)
 {
     qvntuner::Options options;
     options.backend = std::move(backend);
     return options;
+}
+
+/// @brief What a host brings, with a log that writes nowhere and the compiled plan table.
+/// @return The parts.
+host::HostParts host_parts()
+{
+    host::HostParts parts;
+    parts.failures = std::make_shared<application::LogFailureCounter<>>();
+    parts.log = std::make_shared<spdlog::logger>("opener-test", std::make_shared<spdlog::sinks::null_sink_mt>());
+    parts.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::embedded());
+    return parts;
 }
 
 } // namespace
@@ -168,6 +198,7 @@ TEST_CASE("A plan table over the limit of bytes is refused before a backend is m
     CHECK(opened.error() == Error::invalid_plan_table);
     CHECK(fixture.made == 0);
 }
+
 TEST_CASE("The lines of the session reach the sink of the caller", "[host][opener]")
 {
     const Fixture fixture;
@@ -200,6 +231,7 @@ TEST_CASE("The data folder is not made before something is kept, and each open m
     CHECK_FALSE(std::filesystem::exists(folder.path()));
     CHECK(fixture.made == 2);
 }
+
 TEST_CASE("A backend of the build that could not be added is unavailable, and what the catalogue holds still opens", "[host][opener][partial]")
 {
     const Fixture fixture;
@@ -233,6 +265,7 @@ TEST_CASE("Why a backend is absent is written as a warning to the sink of each s
     }
     CHECK(told >= 1);
 }
+
 TEST_CASE("A backend that throws as it is made is a backend that is unavailable, and nothing leaves the call", "[host][opener]")
 {
     const Fixture fixture;
@@ -249,20 +282,6 @@ TEST_CASE("A backend that throws as it is made is a backend that is unavailable,
     for (const auto& [level, text] : sink->lines) { told = told || (level == qvntuner::LogSink::Level::error && text.contains("session open")); }
     CHECK(told);
 }
-
-namespace {
-
-/// @brief What a host brings, with a log that writes nowhere and the compiled plan table.
-host::HostParts host_parts()
-{
-    host::HostParts parts;
-    parts.failures = std::make_shared<application::LogFailureCounter<>>();
-    parts.log = std::make_shared<spdlog::logger>("opener-test", std::make_shared<spdlog::sinks::null_sink_mt>());
-    parts.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::embedded());
-    return parts;
-}
-
-} // namespace
 
 TEST_CASE("A host opens a session with the plan, the quirks and the failure count it holds", "[host][opener][parts]")
 {

@@ -90,7 +90,9 @@ struct ScanBandEntry {
     domain::Frequency frequency;
     /// @brief Services read by this group, or no value while it is pending.
     std::optional<std::size_t> channels;
+
     /// @brief Compares the frequency and its observed result.
+    /// @return `true` if both fields are equal; otherwise, `false`.
     friend bool operator==(const ScanBandEntry&, const ScanBandEntry&) = default;
 };
 

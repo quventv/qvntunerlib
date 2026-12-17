@@ -16,6 +16,9 @@ using qvn::application::ComponentClass;
 using qvn::application::ComponentPick;
 using qvn::application::ComponentPicks;
 
+/// @brief Gets the class of the application for a kind of the public interface.
+/// @param kind The kind.
+/// @return The class.
 ComponentClass class_of(ComponentKind kind) noexcept
 {
     switch (kind) {
@@ -28,6 +31,9 @@ ComponentClass class_of(ComponentKind kind) noexcept
     std::unreachable();
 }
 
+/// @brief Gets the kind of the public interface for a class of the application.
+/// @param kind The class.
+/// @return The kind.
 ComponentKind kind_of(ComponentClass kind) noexcept
 {
     switch (kind) {
@@ -40,6 +46,9 @@ ComponentKind kind_of(ComponentClass kind) noexcept
     std::unreachable();
 }
 
+/// @brief Turns selectors into picks.
+/// @param selectors The selectors.
+/// @return The picks.
 std::vector<ComponentPick> picks_of(const std::vector<ComponentSelector>& selectors)
 {
     std::vector<ComponentPick> picks;
@@ -48,6 +57,9 @@ std::vector<ComponentPick> picks_of(const std::vector<ComponentSelector>& select
     return picks;
 }
 
+/// @brief Turns picks into selectors.
+/// @param picks The picks.
+/// @return The selectors.
 std::vector<ComponentSelector> selectors_of(const std::vector<ComponentPick>& picks)
 {
     std::vector<ComponentSelector> selectors;

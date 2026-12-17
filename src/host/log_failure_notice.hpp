@@ -26,8 +26,11 @@ public:
     void operator()(const std::string& message) noexcept;
 
 private:
+    /// @brief Counts the failures.
     std::shared_ptr<application::LogFailureCounter<>> failures_;
+    /// @brief Takes the line that tells of the first failure.
     std::ostream& warning_;
+    /// @brief Set once the first failure was told.
     std::atomic_flag told_{};
 };
 

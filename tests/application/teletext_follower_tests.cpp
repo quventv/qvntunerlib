@@ -1,7 +1,10 @@
-#include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "application/silent_diagnostics.hpp"
 #include "application/teletext/page_cache.hpp"
@@ -20,11 +23,14 @@ namespace {
 
 /// @brief Holds a cache, a clock a case moves and a follower of the page 888 over them.
 struct Rig {
+    /// @brief Makes a rig.
+    /// @param limit The longest time the follower lets a cue show.
     explicit Rig(std::chrono::milliseconds limit = TeletextSubtitleExtractor::max_cue_time) : follower(cache, 8, 0x88, clock, limit) {}
     Rig(const Rig&) = delete;
     Rig& operator=(const Rig&) = delete;
 
     /// @brief Stores a page and hands the change it made to the follower.
+    /// @param page The page.
     void store(const TeletextPage& page)
     {
         cache.page(page);
@@ -32,13 +38,19 @@ struct Rig {
         seen = cache.sequence();
     }
 
+    /// @brief Takes the lines of the cache.
     application::SilentDiagnostics diagnostics;
+    /// @brief The cache the pages are stored in.
     TeletextPageCache cache{diagnostics};
+    /// @brief The clock the follower reads.
     qvn::testing::ManualSteadyClock clock;
+    /// @brief The follower under test.
     TeletextSubtitleFollower follower;
+    /// @brief The sequence of the last change the follower has been given.
     std::uint64_t seen = 0;
 };
 
+/// @brief The duration in ticks of a cue the limit ended.
 constexpr std::uint64_t cap = TeletextSubtitleExtractor::max_cue_ticks;
 
 } // namespace

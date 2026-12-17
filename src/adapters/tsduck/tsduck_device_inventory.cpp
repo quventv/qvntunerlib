@@ -71,6 +71,10 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
     }
 }
 
+/// @brief Tells whether two selectors name the same device.
+/// @param left The first selector.
+/// @param right The second selector.
+/// @return True when they are equal; on Windows, when TSDuck finds them similar.
 [[nodiscard]] bool same_selector(const std::string& left, const std::string& right)
 {
 #if defined(_WIN32)

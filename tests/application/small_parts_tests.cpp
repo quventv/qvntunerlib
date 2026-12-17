@@ -16,15 +16,22 @@ using namespace qvn::application;
 
 namespace {
 
+/// @brief An inventory that lists what it was given.
 class ListedInventory final : public DeviceInventory {
 public:
+    /// @brief Makes the inventory.
+    /// @param answer The devices, or the failure.
     explicit ListedInventory(std::expected<std::vector<TunerDevice>, TunerError> answer) : answer_(std::move(answer)) {}
+
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override { return answer_; }
 
 private:
+    /// @brief What the inventory lists.
     std::expected<std::vector<TunerDevice>, TunerError> answer_;
 };
 
+/// @brief The fields of a line.
 using Fields = std::vector<std::string_view>;
 
 } // namespace

@@ -13,17 +13,22 @@ public:
     /// @param diagnostics The port of the host.
     SatIpDescriptionFrontend(const SatIpDeviceDescription& device, std::shared_ptr<application::Diagnostics> diagnostics)
         : HttpDeliveryFrontend(std::move(diagnostics)), document_(device.xml()) {}
+
+    /// @brief Stops the server before the document goes.
     ~SatIpDescriptionFrontend() override { stop(); }
 
 protected:
     /// @inheritdoc
     [[nodiscard]] std::string_view name() const override { return "SAT>IP description"; }
+
     /// @inheritdoc
     void mount(httplib::Server& server) override;
+
     /// @inheritdoc
     [[nodiscard]] std::string_view log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief The description, written once.
     std::string document_;
 };
 

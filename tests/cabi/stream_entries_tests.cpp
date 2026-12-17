@@ -1,5 +1,4 @@
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -12,16 +11,21 @@
 #include "../support/eventually.hpp"
 #include "fixtures.hpp"
 
-using namespace std::chrono_literals;
 using qvn::cabi::testing::open_handle;
 using qvn::cabi::testing::three_channels;
 
 namespace {
 
+/// @brief The size of a transport packet.
 constexpr std::size_t packet = QVN_TRANSPORT_PACKET_SIZE;
 
+/// @brief Owns a stream and destroys it.
 using StreamHandle = std::unique_ptr<qvn_stream, decltype(&qvn_stream_destroy)>;
 
+/// @brief Opens the stream of a channel and stops the case when it fails.
+/// @param session The session.
+/// @param number The channel number.
+/// @return The stream.
 StreamHandle open_stream(qvn_session* session, std::uint32_t number)
 {
     qvn_stream* stream = nullptr;

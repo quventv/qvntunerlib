@@ -17,6 +17,7 @@ namespace qvn::adapters::usbhost {
 using application::Diagnostics;
 using application::TunerError;
 
+/// @brief The site the lines of the bridge client name.
 inline constexpr std::string_view site = "usbhost.bridge";
 
 /// @brief Protocol version this client speaks.
@@ -64,11 +65,17 @@ using namespace usbhost;
 
 /// @brief Control and stream sockets of a session.
 struct UsbHostSession::Connection {
+    /// @brief Makes the connection, not yet connected.
+    /// @param diagnostics Takes the lines; it outlives the connection.
     explicit Connection(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
 
+    /// @brief The socket of the commands and their answers.
     LocalSocket control;
+    /// @brief The socket of the transport stream.
     LocalSocket stream;
+    /// @brief The number of the last command sent.
     std::uint64_t next_id = 0;
+    /// @brief Whether the bridge told that it closed the stream.
     bool stream_closed = false;
 
     /// @brief Sends a command and waits for its answer.

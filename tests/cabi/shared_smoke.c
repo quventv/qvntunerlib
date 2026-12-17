@@ -24,8 +24,10 @@ static void pause_briefly(void)
 #endif
 }
 
+/* The number of checks that failed. */
 static int failures = 0;
 
+/* Notes a failed check. */
 static void check(bool condition, const char* what)
 {
     if (!condition) {
@@ -34,6 +36,7 @@ static void check(bool condition, const char* what)
     }
 }
 
+/* The catalog lists names it holds and does not hold an unlisted one. */
 static void check_names(const qvn_catalog* catalog)
 {
     uint32_t held = 0;
@@ -52,6 +55,7 @@ static void check_names(const qvn_catalog* catalog)
     check(qvn_catalog_holds(catalog, "no such backend", &held) == QVN_STATUS_OK && held == 0, "an unlisted name is not held");
 }
 
+/* The catalog refuses each wrong set of options with its own status. */
 static void check_refusals(const qvn_catalog* catalog)
 {
     qvn_options options;

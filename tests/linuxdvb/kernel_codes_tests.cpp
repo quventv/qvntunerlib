@@ -1,7 +1,10 @@
-#include <algorithm>
 #include <bit>
-#include <catch2/catch_test_macros.hpp>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
 #include <set>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "adapters/linuxdvb/kernel_calls.hpp"
 #include "adapters/linuxdvb/kernel_dvb_codes.hpp"

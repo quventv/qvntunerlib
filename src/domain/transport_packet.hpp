@@ -71,12 +71,15 @@ public:
     }
 
     /// @brief Tells whether a demodulator flagged the packet as one it could not correct.
+    /// @return True when the transport error indicator is set.
     [[nodiscard]] bool transport_error() const noexcept { return (second_ & error_flag) != 0; }
 
     /// @brief Tells whether a payload unit, a PES packet or a section, starts in this packet.
+    /// @return True when the payload unit start indicator is set.
     [[nodiscard]] bool payload_unit_start() const noexcept { return (second_ & unit_start_flag) != 0; }
 
     /// @brief Tells whether the packet has priority over others of the same stream.
+    /// @return True when the transport priority bit is set.
     [[nodiscard]] bool transport_priority() const noexcept { return (second_ & priority_flag) != 0; }
 
     /// @brief Gets the packet identifier.
@@ -84,9 +87,11 @@ public:
     [[nodiscard]] std::uint16_t pid() const noexcept { return static_cast<std::uint16_t>(((second_ & pid_high_mask) << 8) | third_); }
 
     /// @brief Gets how the payload is scrambled.
+    /// @return The scrambling.
     [[nodiscard]] TransportScrambling scrambling() const noexcept { return static_cast<TransportScrambling>((fourth_ >> scrambling_shift) & two_bits); }
 
     /// @brief Gets what follows the header.
+    /// @return The adaptation control.
     [[nodiscard]] AdaptationControl adaptation_control() const noexcept { return static_cast<AdaptationControl>((fourth_ >> adaptation_shift) & two_bits); }
 
     /// @brief Gets the counter of the packets of this identifier that carry a payload.
@@ -94,6 +99,7 @@ public:
     [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & continuity_counter_mask; }
 
     /// @brief Tells whether the packet has an adaptation field.
+    /// @return True when it has.
     [[nodiscard]] bool has_adaptation_field() const noexcept
     {
         const auto control = adaptation_control();
@@ -101,6 +107,7 @@ public:
     }
 
     /// @brief Tells whether the packet carries a payload.
+    /// @return True when it does.
     [[nodiscard]] bool has_payload() const noexcept
     {
         const auto control = adaptation_control();
@@ -129,18 +136,32 @@ public:
     }
 
 private:
+    /// @brief The flag of the transport error indicator, in the second byte.
     static constexpr std::uint8_t error_flag = 0x80;
+    /// @brief The flag of the payload unit start indicator, in the second byte.
     static constexpr std::uint8_t unit_start_flag = 0x40;
+    /// @brief The flag of the transport priority, in the second byte.
     static constexpr std::uint8_t priority_flag = 0x20;
+    /// @brief The mask of a field of two bits.
     static constexpr std::uint8_t two_bits = 0x03;
+    /// @brief Where the scrambling control starts in the fourth byte.
     static constexpr unsigned scrambling_shift = 6;
+    /// @brief Where the adaptation field control starts in the fourth byte.
     static constexpr unsigned adaptation_shift = 4;
+    /// @brief The bytes that hold the length of the adaptation field.
     static constexpr std::size_t adaptation_length_size = 1;
 
+    /// @brief Holds the three bytes that follow the sync byte.
+    /// @param second The second byte.
+    /// @param third The third byte.
+    /// @param fourth The fourth byte.
     TransportPacketHeader(std::uint8_t second, std::uint8_t third, std::uint8_t fourth) noexcept : second_(second), third_(third), fourth_(fourth) {}
 
+    /// @brief The second byte: the flags and the high bits of the identifier.
     std::uint8_t second_;
+    /// @brief The third byte: the low bits of the identifier.
     std::uint8_t third_;
+    /// @brief The fourth byte: the scrambling, the adaptation control and the counter.
     std::uint8_t fourth_;
 };
 

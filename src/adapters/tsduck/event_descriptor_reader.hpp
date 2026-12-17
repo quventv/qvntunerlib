@@ -21,14 +21,20 @@ namespace qvn::adapters {
 struct EventFacts {
     /// @brief The title and short description of a short event descriptor.
     struct ShortEvent {
+        /// @brief The language of the title and the description.
         domain::LanguageCode language;
+        /// @brief The title in UTF-8.
         std::string title;
+        /// @brief The short description in UTF-8.
         std::string description;
     };
     /// @brief One piece of the long description, from one extended event descriptor.
     struct ExtendedPiece {
+        /// @brief The number of the descriptor in the series of one event.
         std::uint8_t number;
+        /// @brief The language of the piece.
         domain::LanguageCode language;
+        /// @brief The text of the piece in UTF-8.
         std::string text;
     };
 
@@ -91,6 +97,7 @@ public:
     /// @param decode Turns broadcast text into UTF-8; it outlives the reader's use.
     /// @param diagnostics Takes the lines; it outlives the reader.
     EventDescriptorReader(TextDecoder decode, application::Diagnostics& diagnostics);
+    /// @brief Destroys the reader.
     ~EventDescriptorReader();
     EventDescriptorReader(const EventDescriptorReader&) = delete;
     EventDescriptorReader& operator=(const EventDescriptorReader&) = delete;

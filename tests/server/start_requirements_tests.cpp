@@ -16,6 +16,11 @@ using qvn::application::DiagnosticLevel;
 
 namespace {
 
+/// @brief Makes the options of a server.
+/// @param token The token.
+/// @param port The port of the device frontend.
+/// @param api_port The port of the native interface.
+/// @return The options.
 ServerOptions options_with(std::string token = {}, std::uint16_t port = 5004, std::uint16_t api_port = 5005)
 {
     ServerOptions options;

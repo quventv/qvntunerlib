@@ -6,8 +6,11 @@ namespace qvn::host {
 
 namespace {
 
+/// @brief The pause between two looks at the stop request and at the clock.
 constexpr std::chrono::milliseconds poll{50};
 
+/// @brief Gets the clock of the system.
+/// @return The clock, which lives as long as the program.
 const application::SteadyClock& system_clock() noexcept
 {
     static const application::SystemSteadyClock clock;

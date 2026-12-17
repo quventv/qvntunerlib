@@ -1,26 +1,32 @@
-#include <chrono>
-#include <atomic>
-#include <latch>
-#include <thread>
-#include <cstdint>
-#include <functional>
-#include <mutex>
-#include <memory>
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <future>
 #include <iterator>
+#include <latch>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <future>
+
 #include "../support/eventually.hpp"
-#include "../support/recording_diagnostics.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
-
+#include "../support/recording_diagnostics.hpp"
 #include "allocation_counter.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "domain/transport_packet.hpp"
@@ -35,36 +41,58 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
-// What the fake streams of a case did, in order.
+/// @brief What the fake streams of a case did, in order, and what they are told to do.
 struct Tuners {
     /// @brief Gets the carriers the streams started, in order; safe from any thread.
     [[nodiscard]] std::vector<std::uint64_t> started() const { const std::scoped_lock lock(mutex); return started_; }
     /// @brief Gets the carriers the streams stopped, in order; safe from any thread.
     [[nodiscard]] std::vector<std::uint64_t> stopped() const { const std::scoped_lock lock(mutex); return stopped_; }
+    /// @brief Records the start of a stream.
+    /// @param hertz The frequency of the carrier.
     void record_start(std::uint64_t hertz) { const std::scoped_lock lock(mutex); started_.push_back(hertz); }
+    /// @brief Records the stop of a stream.
+    /// @param hertz The frequency of the carrier.
     void record_stop(std::uint64_t hertz) { const std::scoped_lock lock(mutex); stopped_.push_back(hertz); }
 
+    /// @brief The refusal every start gives, when set.
     std::optional<TunerError> refusal;
+    /// @brief The fan-out the stream started last publishes to.
     PacketFanOut* publishing = nullptr;
+    /// @brief Makes the factory give no stream.
     bool no_stream = false;
+    /// @brief Makes the factory give no service filter.
     bool no_filter = false;
+    /// @brief Makes the factory throw as it makes a service filter.
     bool filter_throws = false;
+    /// @brief Makes the next start throw.
     std::atomic<bool> start_throws = false;
+    /// @brief The tables the filters emit instead of marked bytes, when set.
     std::optional<qvn::testing::synthetic::Source> tables;
+    /// @brief Called as a start begins, before it answers.
     std::function<void()> gate;
 
 private:
+    /// @brief Guards the records.
     mutable std::mutex mutex;
+    /// @brief The carriers started, in order.
     std::vector<std::uint64_t> started_;
+    /// @brief The carriers stopped, in order.
     std::vector<std::uint64_t> stopped_;
 };
 
+/// @brief A stream that records its start and stop in the tuners of its case.
 class FakeStream final : public MultiplexStream {
 public:
+    /// @brief Makes a stream.
+    /// @param tuners The records of the case.
+    /// @param packets The fan-out the stream publishes to.
     FakeStream(Tuners& tuners, PacketFanOut& packets) : tuners_(tuners), packets_(packets) {}
 
+    /// @brief Stops the stream.
     ~FakeStream() override { stop(); }
 
+    /// @inheritdoc
+    /// @exception std::runtime_error When the case made the start throw.
     std::expected<void, TunerError> start(const qvn::domain::Multiplex& multiplex) override
     {
         if (tuners_.gate) { tuners_.gate(); }
@@ -78,6 +106,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     void stop() noexcept override
     {
         if (hertz_) {
@@ -88,14 +117,19 @@ public:
     }
 
 private:
+    /// @brief The records of the case.
     Tuners& tuners_;
+    /// @brief The fan-out the stream publishes to.
     PacketFanOut& packets_;
+    /// @brief The frequency of the carrier while the stream runs.
     std::optional<std::uint64_t> hertz_;
 };
 
-// Holds a tuner start until released or ended.
+/// @brief Holds a tuner start until released or ended.
 class HeldStart {
 public:
+    /// @brief Makes the starts of a case wait.
+    /// @param tuners The records of the case.
     explicit HeldStart(Tuners& tuners) : tuners_(tuners), released_(release_.get_future().share())
     {
         tuners.gate = [this] {
@@ -104,6 +138,7 @@ public:
         };
     }
 
+    /// @brief Lets the held start go on and takes the gate away.
     ~HeldStart()
     {
         finish();
@@ -113,14 +148,20 @@ public:
     HeldStart(const HeldStart&) = delete;
     HeldStart& operator=(const HeldStart&) = delete;
 
+    /// @brief Runs work on a thread of its own.
+    /// @param work The work.
     void run(std::function<void()> work) { opener_ = std::jthread(std::move(work)); }
+    /// @brief Tells whether a start reached the gate.
+    /// @return `true` if one did; otherwise `false`.
     [[nodiscard]] bool entered() const { return entered_.load(); }
 
+    /// @brief Lets the held start go on.
     void release()
     {
         if (!freed_.exchange(true)) { release_.set_value(); }
     }
 
+    /// @brief Lets the held start go on and waits for the work to end.
     void finish()
     {
         release();
@@ -128,49 +169,69 @@ public:
     }
 
 private:
+    /// @brief The records of the case.
     Tuners& tuners_;
+    /// @brief Set when the release is called.
     std::promise<void> release_;
+    /// @brief What the held start waits on.
     std::shared_future<void> released_;
+    /// @brief Whether a start reached the gate.
     std::atomic<bool> entered_{false};
+    /// @brief Whether the release was called.
     std::atomic<bool> freed_{false};
+    /// @brief The thread the work runs on.
     std::jthread opener_;
 };
 
-// Emits the tables and components of one service.
+/// @brief Emits the tables and components of one service.
 class TableFilter final : public ServiceFilter {
 public:
+    /// @brief Makes a filter.
+    /// @param source The service whose tables the filter emits.
     explicit TableFilter(const qvn::testing::synthetic::Source& source) : stream_(qvn::testing::synthetic::stream_of(source)) {}
 
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t>, std::vector<std::uint8_t>& kept) override { kept.insert(kept.end(), stream_.begin(), stream_.end()); }
 
 private:
+    /// @brief The stream of the service.
     std::vector<std::uint8_t> stream_;
 };
 
-// Bytes equal the low byte of its service.
+/// @brief Keeps the bytes equal to the low byte of its service.
 class ByteFilter final : public ServiceFilter {
 public:
+    /// @brief Makes a filter.
+    /// @param service The service.
     explicit ByteFilter(ServiceId service) : mark_(static_cast<std::uint8_t>(service.value())) {}
 
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override
     {
         std::ranges::copy_if(packets, std::back_inserter(kept), [this](std::uint8_t each) { return each == mark_; });
     }
 
 private:
+    /// @brief The low byte of the service.
     std::uint8_t mark_;
 };
 
+/// @brief Makes the streams and filters of a case.
 class FakeFactory final : public ReceptionFactory {
 public:
+    /// @brief Makes a factory.
+    /// @param tuners The records and orders of the case.
     explicit FakeFactory(Tuners& tuners) : tuners_(tuners) {}
 
+    /// @inheritdoc
     std::unique_ptr<MultiplexStream> stream(std::size_t, PacketFanOut& packets) override
     {
         if (tuners_.no_stream) { return {}; }
         return std::make_unique<FakeStream>(tuners_, packets);
     }
 
+    /// @inheritdoc
+    /// @exception std::logic_error When the case made the factory throw.
     std::unique_ptr<ServiceFilter> filter(ServiceId service) override
     {
         if (tuners_.filter_throws) { throw std::logic_error("Fixture decoder absent"); }
@@ -180,27 +241,43 @@ public:
     }
 
 private:
+    /// @brief The records and orders of the case.
     Tuners& tuners_;
 };
 
+/// @brief Makes a channel.
+/// @param number The channel number.
+/// @param service The service identifier.
+/// @param carrier The multiplex the service is on.
+/// @return The channel.
 Channel channel(std::uint32_t number, std::uint16_t service, std::shared_ptr<const qvn::domain::Multiplex> carrier)
 {
     return Channel{NumberedService{ScannedService{1, 1, ServiceId(service), std::nullopt, "n"}, number}, std::move(carrier)};
 }
 
+/// @brief Gives lease identifiers that count up from one.
 class SequenceIds final : public RecordingLeaseIds {
 public:
+    /// @inheritdoc
     std::optional<std::array<std::uint8_t, 16>> next() override
     {
         std::array<std::uint8_t, 16> bytes{};
         bytes.back() = ++counter_;
         return bytes;
     }
+
 private:
+    /// @brief The last identifier given.
     std::uint8_t counter_ = 0;
 };
 
+/// @brief Holds the channels of a case with the streams over them.
 struct Rig {
+    /// @brief Makes a rig of two multiplexes and three channels.
+    /// @param tuner_count How many tuners there are.
+    /// @param backlog How many bytes a reader may fall behind.
+    /// @param now The clock the leases read.
+    /// @param grace How long an opened recording lease survives its last reader.
     explicit Rig(std::size_t tuner_count = 1, std::size_t backlog = 1024, TunedChannelStreams::Now now = TunedChannelStreams::Clock::now,
         TunedChannelStreams::Clock::duration grace = TunedChannelStreams::default_lease_grace)
         : sharing(tuner_count, 200ms), streams(lineup, sharing, factory, ids, backlog, std::move(now), grace)
@@ -208,15 +285,25 @@ struct Rig {
         lineup.replace({channel(1, 1, first), channel(2, 2, first), channel(3, 3, second)});
     }
 
+    /// @brief Publishes bytes on the carrier the last stream started.
+    /// @param bytes The bytes.
     void publish(std::vector<std::uint8_t> bytes) const { tuners.publishing->publish(bytes); }
 
+    /// @brief The multiplex of the channels 1 and 2.
     std::shared_ptr<const TerrestrialMultiplex> first = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
+    /// @brief The multiplex of the channel 3.
     std::shared_ptr<const TerrestrialMultiplex> second = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(682'000'000).value(), 8'000'000u, std::nullopt);
+    /// @brief What the fake streams did.
     Tuners tuners;
+    /// @brief Makes the fake streams.
     FakeFactory factory{tuners};
+    /// @brief The channels.
     Lineup lineup;
+    /// @brief Shares the tuners between the streams.
     MultiplexSharing sharing;
+    /// @brief Gives the lease identifiers.
     SequenceIds ids;
+    /// @brief The streams under test.
     TunedChannelStreams streams;
 };
 
@@ -556,6 +643,7 @@ TEST_CASE("A line-up leaves out a channel without a carrier and the second of tw
     CHECK(qvn::testing::present(rig.lineup.channel(5)).numbered.service.service == ServiceId(1));
     CHECK_FALSE(rig.lineup.channel(6).has_value());
 }
+
 TEST_CASE("A recording lease holds its multiplex and keeps same-multiplex viewers", "[application][recordings]")
 {
     Rig rig;
@@ -680,6 +768,7 @@ TEST_CASE("An unavailable lease clock refuses new claims and releases inactive o
     CHECK(rig.streams.list().empty());
     CHECK(rig.sharing.reserve().has_value());
 }
+
 TEST_CASE("The clock reaching the deadline while a listing and an open run leaves a recording served or refused, never half kept", "[application][recordings][race]")
 {
     constexpr int rounds = 300;
@@ -781,8 +870,8 @@ TEST_CASE("A failed reception is replaced even while an old same-multiplex reade
     CHECK(refusal_of((*old)->read(0ms)) == StreamEnd::source_ended);
     const auto current = rig.streams.open(2);
     REQUIRE(current);
-    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546000000, 546000000});
-    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546000000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000, 546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
     old->reset();
     rig.publish({2, 2});
     CHECK((*current)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
@@ -861,7 +950,7 @@ TEST_CASE("The last viewer stops reception even while a released recording retai
     REQUIRE(rig.streams.release(claim->id));
     CHECK(rig.tuners.stopped().empty());
     viewer->reset();
-    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546000000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
     CHECK(rig.sharing.reserve());
     CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
 }
@@ -927,23 +1016,33 @@ TEST_CASE("The allocating read of a viewer is the buffered one with a buffer of 
     rig.publish({1});
     CHECK((*stream)->read(0ms).value() == std::vector<std::uint8_t>{1});
 }
+
 namespace {
 
-// Writes down what the streams tell it, one line each.
+/// @brief Writes down what the streams tell it, one line each.
 class Seen final : public StreamObserver {
 public:
+    /// @inheritdoc
     void lease_taken(const qvn::application::RecordingLease& lease) noexcept override { note("taken", lease); }
+    /// @inheritdoc
     void lease_released(const qvn::application::RecordingLease& lease) noexcept override { note("released", lease); }
+    /// @inheritdoc
     void lease_expired(const qvn::application::RecordingLease& lease) noexcept override { note("expired", lease); }
+    /// @inheritdoc
     void reception_started(std::size_t tuner) noexcept override { lines.push_back("started " + std::to_string(tuner)); }
+    /// @inheritdoc
     void reception_failed(std::size_t tuner, TunerError error) noexcept override
     {
         lines.push_back("failed " + std::to_string(tuner) + " " + std::string(code_of(error)));
     }
 
+    /// @brief The lines, in order.
     std::vector<std::string> lines;
 
 private:
+    /// @brief Writes down what happened to a lease.
+    /// @param what What happened.
+    /// @param lease The lease.
     void note(const char* what, const qvn::application::RecordingLease& lease)
     {
         lines.push_back(std::string(what) + " " + std::to_string(lease.channel) + "@" + std::to_string(lease.tuner));
@@ -1081,8 +1180,10 @@ TEST_CASE("Two viewers of one multiplex with different selections share one tune
 
 TEST_CASE("A stream of a source that cannot filter refuses a selection and still opens with every component", "[application][components]")
 {
+    /// @brief A source of streams that opens none and cannot filter.
     class Plain final : public ChannelStreams {
     public:
+        /// @inheritdoc
         std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t) override { return std::unexpected(ChannelOpenError::tuner_busy); }
     } plain;
     CHECK(plain.open_selected(1, ComponentPicks{}).error() == ChannelOpenError::tuner_busy);
@@ -1091,24 +1192,36 @@ TEST_CASE("A stream of a source that cannot filter refuses a selection and still
 
 TEST_CASE("An observer that calls the opener from its callback does not wait for the lock it was called under", "[application][recordings]")
 {
+    /// @brief Calls the streams from its callbacks.
     class Reentrant final : public StreamObserver {
     public:
+        /// @brief Makes an observer.
+        /// @param streams The streams the observer calls.
         explicit Reentrant(TunedChannelStreams& streams) : streams_(streams) {}
+        /// @inheritdoc
         void lease_taken(const RecordingLease&) noexcept override { listed = streams_.list().size(); }
+        /// @inheritdoc
         void lease_released(const RecordingLease&) noexcept override
         {
             ++released;
             static_cast<void>(streams_.activity());
         }
+        /// @inheritdoc
         void lease_expired(const RecordingLease&) noexcept override {}
+        /// @inheritdoc
         void reception_started(std::size_t) noexcept override { ++started; }
+        /// @inheritdoc
         void reception_failed(std::size_t, TunerError) noexcept override {}
 
+        /// @brief How many leases the streams listed when one was taken.
         std::size_t listed = 0;
+        /// @brief How many releases were told.
         int released = 0;
+        /// @brief How many receptions were told.
         int started = 0;
 
     private:
+        /// @brief The streams the observer calls.
         TunedChannelStreams& streams_;
     };
     Rig rig;
@@ -1263,35 +1376,51 @@ TEST_CASE("An identity opened while another thread renumbers the line-up always 
 
 namespace {
 
-// Takes another lease when the first expires.
+/// @brief Takes another lease when the first expires.
 class Retaking final : public StreamObserver {
 public:
+    /// @brief Makes an observer.
+    /// @param streams The streams the observer takes the second lease from.
     explicit Retaking(TunedChannelStreams& streams) : streams_(streams) {}
+    /// @inheritdoc
     void lease_taken(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void lease_released(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void lease_expired(const RecordingLease&) noexcept override
     {
         if (expired.fetch_add(1) == 0) { retaken = streams_.take(2).has_value(); }
     }
+    /// @inheritdoc
     void reception_started(std::size_t) noexcept override {}
+    /// @inheritdoc
     void reception_failed(std::size_t, TunerError) noexcept override {}
 
+    /// @brief How many expiries were told.
     std::atomic<int> expired{0};
+    /// @brief Whether the second lease was taken.
     std::atomic<bool> retaken{false};
 
 private:
+    /// @brief The streams the second lease is taken from.
     TunedChannelStreams& streams_;
 };
 
-// Counts what it is told, from any thread.
+/// @brief Counts what it is told, from any thread.
 class Counting final : public StreamObserver {
 public:
+    /// @inheritdoc
     void lease_taken(const RecordingLease&) noexcept override { ++told; }
+    /// @inheritdoc
     void lease_released(const RecordingLease&) noexcept override { ++told; }
+    /// @inheritdoc
     void lease_expired(const RecordingLease&) noexcept override { ++told; }
+    /// @inheritdoc
     void reception_started(std::size_t) noexcept override { ++told; }
+    /// @inheritdoc
     void reception_failed(std::size_t, TunerError) noexcept override { ++told; }
 
+    /// @brief How many notices were told.
     std::atomic<int> told{0};
 };
 
@@ -1311,29 +1440,40 @@ TEST_CASE("A lease taken while the notice of an expired one is told expires at i
 
 namespace {
 
-// Stays in a notice until freed.
+/// @brief Stays in a notice until freed.
 class Blocking final : public StreamObserver {
 public:
+    /// @inheritdoc
     void lease_taken(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void lease_released(const RecordingLease&) noexcept override
     {
         inside = true;
         gate.wait();
         finished = true;
     }
+    /// @inheritdoc
     void lease_expired(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void reception_started(std::size_t) noexcept override {}
+    /// @inheritdoc
     void reception_failed(std::size_t, TunerError) noexcept override {}
 
+    /// @brief Lets the held notice go on.
     void free()
     {
         if (!freed.exchange(true)) { opened.set_value(); }
     }
 
+    /// @brief Set when the notice may go on.
     std::promise<void> opened;
+    /// @brief What the held notice waits on.
     std::shared_future<void> gate{opened.get_future().share()};
+    /// @brief Whether a notice is being held.
     std::atomic<bool> inside{false};
+    /// @brief Whether the held notice went on.
     std::atomic<bool> finished{false};
+    /// @brief Whether the notice was freed.
     std::atomic<bool> freed{false};
 };
 
@@ -1373,15 +1513,21 @@ TEST_CASE("Retiring the opener waits for a call of the observer that is already 
 
 namespace {
 
-// Counts the leases it hears expire.
+/// @brief Counts the leases it hears expire.
 class ExpiryCounter final : public StreamObserver {
 public:
+    /// @inheritdoc
     void lease_taken(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void lease_released(const RecordingLease&) noexcept override {}
+    /// @inheritdoc
     void lease_expired(const RecordingLease&) noexcept override { ++expired; }
+    /// @inheritdoc
     void reception_started(std::size_t) noexcept override {}
+    /// @inheritdoc
     void reception_failed(std::size_t, TunerError) noexcept override {}
 
+    /// @brief How many expiries were told.
     std::atomic<int> expired{0};
 };
 

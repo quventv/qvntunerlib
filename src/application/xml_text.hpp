@@ -37,7 +37,9 @@ public:
     }
 
 private:
-    // Control characters except line feed and tab are dropped.
+    /// @brief Appends an ASCII character, escaped when it is markup; control characters except line feed and tab are dropped.
+    /// @param written The text written so far.
+    /// @param character The character.
     static void append_ascii(std::string& written, char character)
     {
         switch (character) {

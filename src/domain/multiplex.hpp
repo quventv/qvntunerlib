@@ -53,6 +53,7 @@ protected:
     Multiplex& operator=(const Multiplex&) = default;
 
 private:
+    /// @brief The carrier frequency.
     Frequency frequency_;
 };
 
@@ -92,11 +93,15 @@ public:
     [[nodiscard]] TerrestrialGeneration generation() const noexcept { return generation_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The channel bandwidth in hertz.
     std::uint32_t bandwidth_hertz_;
+    /// @brief The selected pipe.
     std::optional<Plp> plp_;
+    /// @brief The generation.
     TerrestrialGeneration generation_;
 };
 
@@ -113,9 +118,11 @@ public:
     [[nodiscard]] std::uint32_t symbol_rate() const noexcept { return symbol_rate_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The symbol rate in symbols per second.
     std::uint32_t symbol_rate_;
 };
 
@@ -153,11 +160,15 @@ public:
     [[nodiscard]] SatelliteGeneration generation() const noexcept { return generation_; }
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
+    /// @brief The polarisation.
     Polarisation polarisation_;
+    /// @brief The symbol rate in symbols per second.
     std::uint32_t symbol_rate_;
+    /// @brief The generation.
     SatelliteGeneration generation_;
 };
 
@@ -169,6 +180,7 @@ public:
     explicit AtscMultiplex(Frequency frequency) noexcept : Multiplex(frequency) {}
 
 protected:
+    /// @inheritdoc
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 };
 

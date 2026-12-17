@@ -1,9 +1,9 @@
 #include <atomic>
 #include <chrono>
-#include <limits>
+#include <functional>
 #include <future>
 #include <latch>
-#include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <semaphore>
@@ -14,13 +14,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
+#include "../support/precondition_trap.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/carrier_grammar.hpp"
 #include "application/scan_job.hpp"
 #include "application/signal_board.hpp"
-#include "../support/eventually.hpp"
-#include "../support/recording_diagnostics.hpp"
 #include "refusal.hpp"
-#include "../support/precondition_trap.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -30,11 +30,16 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
+/// @brief Makes the key of a terrestrial multiplex.
+/// @param hertz The frequency.
+/// @return The key.
 MultiplexKey key(std::uint64_t hertz)
 {
     return MultiplexKeyReader().read(TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt));
 }
 
+/// @brief Makes two carriers.
+/// @return The carriers.
 std::vector<std::shared_ptr<const qvn::domain::Multiplex>> two_carriers()
 {
     return {std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(498'000'000).value(), 8'000'000u, std::nullopt),
@@ -43,30 +48,52 @@ std::vector<std::shared_ptr<const qvn::domain::Multiplex>> two_carriers()
 
 /// @brief Defines and records a scripted tuner.
 struct Script {
+    /// @brief The tuners alive.
     std::atomic<int> alive{0};
+    /// @brief The tunes made.
     std::atomic<int> tunes{0};
+    /// @brief Lets a tune go on.
     std::counting_semaphore<8> may_tune{8};
+    /// @brief Released when a tune begins.
     std::counting_semaphore<8> tuning{0};
+    /// @brief The refusal a tune answers with, or none.
     std::optional<TunerError> refusal;
+    /// @brief The reading a tune observes, or none.
     std::optional<SignalReading> measured;
+    /// @brief The frequency at which the tuner is gone.
     std::optional<std::uint64_t> gone_at;
+    /// @brief Whether no service is found.
     bool silent = false;
+    /// @brief The frequency at which a tune throws.
     std::optional<std::uint64_t> throw_at;
+    /// @brief The text of the exception, or a value that is no exception when none.
     std::optional<std::string> throw_text;
+    /// @brief The names of the services found, or one service when empty.
     std::vector<std::string> names;
+    /// @brief Whether the last read of the services waits.
     bool hold_final_read = false;
+    /// @brief Released when the last read begins.
     std::binary_semaphore final_reading{0};
+    /// @brief Lets the last read go on.
     std::binary_semaphore may_read{0};
+    /// @brief Whether no tuner can be made.
     bool no_tuner = false;
+    /// @brief Whether closing a tuner waits.
     bool hold_close = false;
+    /// @brief Released when a tuner begins to close.
     std::binary_semaphore closing{0};
+    /// @brief Lets the closing go on.
     std::binary_semaphore may_close{0};
 };
 
+/// @brief A tuner that does as the script says.
 class ScriptedTuner final : public Tuner {
 public:
+    /// @brief Makes the tuner.
+    /// @param script The script.
     explicit ScriptedTuner(Script& script) : script_(script) { ++script_.alive; }
 
+    /// @brief Closes the tuner, waiting when the script says so.
     ~ScriptedTuner() override
     {
         if (script_.hold_close) {
@@ -76,6 +103,7 @@ public:
         --script_.alive;
     }
 
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver* observer) override
     {
         script_.tuning.release();
@@ -94,6 +122,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         if (script_.hold_final_read && hertz_ == 546000000) {
@@ -115,15 +144,26 @@ public:
     }
 
 private:
+    /// @brief The script.
     Script& script_;
+    /// @brief The frequency tuned.
     std::uint64_t hertz_ = 0;
 };
 
+/// @brief A persistence that keeps what it is given and fails when the case says so.
 class RecordingPersistence final : public LineupPersistence {
 public:
+    /// @brief Makes the persistence.
+    /// @param initial The generation it starts at.
     explicit RecordingPersistence(std::uint64_t initial = 0) : generation_(initial) {}
+
+    /// @inheritdoc
     std::vector<Channel> load() noexcept override { return {}; }
+
+    /// @inheritdoc
     std::uint64_t generation() const noexcept override { return generation_; }
+
+    /// @inheritdoc
     std::expected<std::uint64_t, ScanGenerationError> begin_scan(std::span<const Channel> channels) noexcept override
     {
         if (fail_begin) { return std::unexpected(ScanGenerationError::storage_refused); }
@@ -135,6 +175,7 @@ public:
         if (fail_after_replace) { return std::unexpected(ScanGenerationError::storage_refused); }
         return generation_;
     }
+    /// @inheritdoc
     std::expected<void, std::string_view> save(std::span<const Channel> channels) noexcept override
     {
         if (hold_save) { saving.release(); if (!may_save.try_acquire_for(2s)) { return std::unexpected("fixture deadline"); } }
@@ -144,42 +185,81 @@ public:
         return {};
     }
 
+    /// @brief The generation of the last scan begun.
     std::uint64_t generation_ = 0;
+    /// @brief Whether beginning a scan fails.
     bool fail_begin = false;
+    /// @brief Whether beginning a scan fails after the generation was replaced.
     bool fail_after_replace = false;
+    /// @brief The channels the last scan began with.
     std::vector<Channel> initial_mapping;
+    /// @brief The saves made.
     int saves = 0;
+    /// @brief Whether saving fails.
     bool fail = false;
+    /// @brief Whether saving waits.
     bool hold_save = false;
+    /// @brief Released when a save begins.
     std::binary_semaphore saving{0};
+    /// @brief Lets the save go on.
     std::binary_semaphore may_save{0};
+    /// @brief The channels the last save took.
     std::vector<Channel> kept;
 };
 
+/// @brief Telemetry that keeps what it is told.
 class RecordingTelemetry final : public Telemetry {
 public:
+    /// @inheritdoc
     void report(TelemetryLevel level, std::string_view site, std::string_view message) override
     {
         if (throw_on_report) { throw 2; }
         notices.push_back({level, std::string(site), std::string(message)});
         if (observe) { observe(site); }
     }
-    struct Notice { TelemetryLevel level; std::string site; std::string message; };
+    /// @brief One report.
+    struct Notice {
+        /// @brief The level.
+        TelemetryLevel level;
+        /// @brief The site.
+        std::string site;
+        /// @brief The message.
+        std::string message;
+    };
+
+    /// @brief The reports made.
     std::vector<Notice> notices;
+    /// @brief Whether a report throws.
     bool throw_on_report = false;
+    /// @brief Runs for each report.
     std::function<void(std::string_view)> observe;
 };
 
+/// @brief What a case needs to run a scan.
 struct Fixture {
+    /// @brief What the tuners do.
     Script script;
+    /// @brief Numbers the channels.
     ChannelNumbering numbering;
+    /// @brief Scans a plan.
     ScanUseCase use_case{numbering, [] {}};
+    /// @brief Who holds which tuner.
     MultiplexSharing sharing{1, std::chrono::seconds(5)};
+    /// @brief The line-up.
     Lineup lineup;
+    /// @brief The readings of the tuners.
     SignalBoard signals{1};
+    /// @brief Keeps the line-up.
     RecordingPersistence persistence;
+    /// @brief Takes the reports of the job.
     RecordingTelemetry telemetry;
+    /// @brief The job under test.
     ScanJob job;
+
+    /// @brief Makes the fixture.
+    /// @param carriers The carriers to scan.
+    /// @param clock The clock of the job.
+    /// @param initial_generation The generation the persistence starts at.
     explicit Fixture(std::vector<std::shared_ptr<const qvn::domain::Multiplex>> carriers = two_carriers(),
         ScanJob::Clock clock = std::chrono::steady_clock::now, std::uint64_t initial_generation = 0)
         : persistence(initial_generation), job(use_case, sharing, lineup, signals, persistence, telemetry, std::move(carriers),
@@ -422,6 +502,8 @@ TEST_CASE("A scan that finds nothing, or loses its tuner, keeps the line-up", "[
 
 namespace {
 
+/// @brief Makes a channel as a restart restores it.
+/// @return The channel.
 Channel restored_channel()
 {
     return Channel{NumberedService{ScannedService{1, 1, ServiceId(9), std::nullopt, "old"}, 7},
@@ -466,6 +548,7 @@ TEST_CASE("A background scan that finds nothing or is interrupted leaves the res
     CHECK(fixture.lineup.origin() == LineupOrigin::restored);
     CHECK(fixture.lineup.services().size() == 1);
 }
+
 TEST_CASE("Destroying the job during a scan stops it after its carrier", "[application][scan][job]")
 {
     Fixture fixture;
@@ -720,11 +803,20 @@ TEST_CASE("The preview keeps the first twelve distinct nonempty bounded UTF-8 na
 }
 
 namespace {
+
+/// @brief A tuner that announces seventy carriers when the first one is tuned.
 class DiscoveringBandTuner final : public Tuner, public CarrierDiscovery {
 public:
+    /// @inheritdoc
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& carrier, qvn::application::ScanSignalObserver*) override { frequency_ = carrier.frequency().hertz(); return {}; }
+
+    /// @inheritdoc
     std::expected<std::vector<ScannedService>, TunerError> read_services() override { return std::vector<ScannedService>{}; }
+
+    /// @inheritdoc
     std::shared_ptr<const qvn::domain::Multiplex> actual_carrier() const override { return nullptr; }
+
+    /// @inheritdoc
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discovered_carriers() const override
     {
         std::vector<std::shared_ptr<const qvn::domain::Multiplex>> result;
@@ -735,10 +827,13 @@ public:
         }
         return result;
     }
+
 private:
+    /// @brief The frequency tuned.
     std::uint64_t frequency_ = 0;
 };
-}
+
+} // namespace
 
 TEST_CASE("Discovered band entries append in order and stop at plan plus sixty-four", "[application][scan][job][band]")
 {
@@ -1005,6 +1100,9 @@ TEST_CASE("Scan clock diagnostics can read scan state without reentering its mut
 
 namespace {
 
+/// @brief Makes a plan of the carriers given.
+/// @param carriers The carriers, as the grammar writes them.
+/// @return The plan.
 std::shared_ptr<const CarrierPlan> explicit_plan(const std::vector<std::string>& carriers)
 {
     return std::make_shared<ExplicitCarrierPlan>(ExplicitCarrierPlan::parse(carriers).value());
@@ -1117,6 +1215,7 @@ TEST_CASE("A start with a plan and a plain start together admit exactly one", "[
     CHECK(status.outcome == ScanOutcome::completed);
     CHECK(status.total == (planned.has_value() ? 3u : 2u));
 }
+
 TEST_CASE("A plan start that cannot launch its worker leaves the band, total and resume as they were", "[application][scan][job][plan]")
 {
     bool fail = true;

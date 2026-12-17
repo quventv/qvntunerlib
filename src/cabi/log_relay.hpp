@@ -26,7 +26,9 @@ public:
     void write(Level level, std::string_view message) noexcept override;
 
 private:
+    /// @brief The function of the caller.
     qvn_log_function function_;
+    /// @brief The pointer handed to the function.
     void* user_;
 };
 

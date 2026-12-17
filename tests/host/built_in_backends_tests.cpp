@@ -3,9 +3,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "../support/quiet_logger.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "host/built_in_backends.hpp"
-#include "../support/quiet_logger.hpp"
 #include "told_backend.hpp"
 
 using qvn::application::BackendRequest;

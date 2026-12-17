@@ -1,3 +1,6 @@
+/// @file Fuzzes the HDHomeRun frontend over its routes.
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 
 #include "application/silent_diagnostics.hpp"
@@ -8,11 +11,16 @@
 using namespace qvn::delivery;
 using namespace qvn::delivery::testing;
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     if (size > HttpDeliveryFrontend::largest_body + 8192) {
         return 0;
     }
+    /// @brief A frontend over the fakes, made for one input.
     struct Rig {
         Lineup lineup;
         Viewers viewers;

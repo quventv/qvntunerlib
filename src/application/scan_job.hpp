@@ -104,6 +104,7 @@ public:
 private:
     /// @brief Starts a scan, or resumes an interrupted one when no plan is chosen.
     /// @param chosen The groups of a chosen plan, or none for the configured ones.
+    /// @param source What the request named.
     /// @return Nothing once the scan is under way, or why it was not started.
     [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen, ScanSource source);
 
@@ -134,6 +135,7 @@ private:
         /// @brief The published status.
         ScanStatus status;
     };
+
     /// @brief Notes why a start was refused and answers with it.
     /// @param error The reason.
     /// @return The refusal, ready to be returned; the published status holds it too.
@@ -144,17 +146,21 @@ private:
     [[nodiscard]] std::expected<std::uint64_t, ScanStartError> reserve_generation();
 
     /// @brief Tells whether the interrupted scan of a moment ago may be resumed at the instant given.
+    /// @param now The instant.
+    /// @return True when the scan was interrupted and not longer ago than `checkpoint_lifetime`.
     [[nodiscard]] bool checkpoint_is_fresh(std::chrono::steady_clock::time_point now) const;
 
     /// @brief Chooses the groups of the scan about to start, and keeps what it replaces.
     /// @param chosen The groups of a chosen plan, or none for the configured ones.
     /// @param previous Receives the state replaced, as soon as it is replaced, so that a failure can put it back.
-    /// @return `true` when the interrupted scan is resumed and nothing was replaced.
+    /// @return `StartKind::continued` when the interrupted scan is resumed and nothing was replaced, `StartKind::fresh` otherwise.
     [[nodiscard]] StartKind select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous);
 
     /// @brief Makes the status of the scan about to run.
     /// @param kind Whether the scan resumes the interrupted one.
     /// @param generation The generation reserved for it.
+    /// @param source What the request named.
+    /// @return The status.
     [[nodiscard]] ScanStatus status_of_start(StartKind kind, std::uint64_t generation, ScanSource source) const;
 
     /// @brief Publishes the new status and starts the thread that scans.
@@ -167,6 +173,7 @@ private:
     /// @param lock The lock of the start, released before the failure is reported.
     /// @param previous The state replaced, if any.
     /// @param generation The generation reserved for the scan.
+    /// @return The refusal `ScanStartError::worker_unavailable`.
     [[nodiscard]] std::expected<void, ScanStartError> abandon_start(std::unique_lock<std::mutex>& lock, std::optional<Previous>& previous,
         std::uint64_t generation);
 

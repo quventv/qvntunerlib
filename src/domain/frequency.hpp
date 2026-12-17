@@ -36,11 +36,15 @@ public:
     [[nodiscard]] constexpr std::uint64_t hertz() const noexcept { return hertz_; }
 
     /// @brief Orders two frequencies by their hertz.
+    /// @return The ordering.
     [[nodiscard]] friend constexpr auto operator<=>(Frequency, Frequency) noexcept = default;
 
 private:
+    /// @brief Holds a frequency already checked.
+    /// @param hertz The frequency in hertz.
     constexpr explicit Frequency(std::uint64_t hertz) noexcept : hertz_(hertz) {}
 
+    /// @brief The frequency in hertz.
     std::uint64_t hertz_;
 };
 

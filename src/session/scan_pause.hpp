@@ -47,11 +47,15 @@ private:
     /// @brief Ends every wait under way; the caller holds the mutex.
     void end_all() noexcept;
 
+    /// @brief How long a wait lasts when nothing wakes it.
     std::chrono::milliseconds length_;
+    /// @brief The clock the end of a wait is read from.
     const application::SteadyClock& clock_;
+    /// @brief Guards the waits and the flag.
     mutable std::mutex mutex_;
+    /// @brief Whether the pause was closed.
     bool closed_ = false;
-    // Each wait owns its stop source.
+    /// @brief The stop sources of the waits under way; each wait owns its own.
     std::vector<std::stop_source*> under_way_;
 };
 

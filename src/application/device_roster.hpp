@@ -65,24 +65,41 @@ public:
 
 private:
     /// @brief Tells whether two listed devices are the same device.
+    /// @param left The first device.
+    /// @param right The second device.
+    /// @return True when both name one unit, by identity or, lacking it, by name, detail and identifiers.
     [[nodiscard]] static bool same_device(const TunerDevice& left, const TunerDevice& right) noexcept;
 
     /// @brief What one merge works on: which positions the listing claimed, where each listed device went, what changed.
     struct Pass {
+        /// @brief Whether each position of the roster was claimed by a listed device.
         std::vector<bool> claimed;
+        /// @brief The position each listed device went to, or nothing for one not kept.
         std::vector<std::optional<std::size_t>> placed;
+        /// @brief The listed devices the roster did not know.
         std::vector<std::size_t> unplaced;
+        /// @brief The devices that came.
         std::vector<Update> additions;
+        /// @brief The devices that went.
         std::vector<Update> removals;
     };
 
     /// @brief Finds the position of a known device the listing has not claimed yet.
+    /// @param pass The merge under way.
+    /// @param device The listed device.
+    /// @return The position, or nothing for a device the roster does not know.
     [[nodiscard]] std::optional<std::size_t> find(const Pass& pass, const TunerDevice& device) const;
     /// @brief Places the listed devices the roster knows, and notes the ones it does not.
+    /// @param pass The merge under way.
+    /// @param listed The devices the machine lists now.
     void keep(Pass& pass, std::span<const TunerDevice> listed);
     /// @brief Marks as gone the present devices the listing did not claim.
+    /// @param pass The merge under way.
     void retire(Pass& pass);
     /// @brief Gives a new device a position, a free one or the gone one that has been gone longest.
+    /// @param pass The merge under way.
+    /// @param device The new device.
+    /// @return The position, or nothing when the roster is full of present devices.
     [[nodiscard]] std::optional<std::size_t> admit(Pass& pass, const TunerDevice& device);
 
     mutable std::mutex mutex_;

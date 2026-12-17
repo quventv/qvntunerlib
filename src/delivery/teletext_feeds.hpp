@@ -79,14 +79,30 @@ protected:
 
 private:
     /// @brief Where a feed is in its life.
-    enum class Phase { opening, streaming, ended };
+    enum class Phase {
+        /// @brief The `open` event is still to be written.
+        opening,
+        /// @brief The feed follows the changes of the cache.
+        streaming,
+        /// @brief The cache closed and the end was given.
+        ended,
+    };
 
+    /// @brief Waits for a change and writes what it brings.
+    /// @return The step.
     [[nodiscard]] FeedOutcome follow();
+
+    /// @brief Gives the step of a wait in which nothing changed.
+    /// @return The keep-alive events due, or an idle step.
     [[nodiscard]] FeedOutcome quiet();
 
+    /// @brief The cache the feed follows.
     const application::teletext::TeletextPageCache& cache_;
+    /// @brief The longest a step waits for a change.
     std::chrono::milliseconds keep_alive_;
+    /// @brief The latest change the feed has seen.
     std::uint64_t seen_;
+    /// @brief Where the feed is in its life.
     Phase phase_ = Phase::opening;
 };
 
@@ -102,9 +118,13 @@ public:
     }
 
 private:
+    /// @inheritdoc
     [[nodiscard]] std::string open_data(std::uint64_t sequence) const override;
+    /// @inheritdoc
     [[nodiscard]] std::string events_of(const application::teletext::TeletextChanges& changes) override;
+    /// @inheritdoc
     [[nodiscard]] std::string closing_events() override { return {}; }
+    /// @inheritdoc
     [[nodiscard]] std::string idle_events() override { return {}; }
 };
 
@@ -124,14 +144,24 @@ public:
         std::chrono::milliseconds cue_limit = application::teletext::TeletextSubtitleExtractor::max_cue_time);
 
 private:
+    /// @inheritdoc
     [[nodiscard]] std::string open_data(std::uint64_t sequence) const override;
+    /// @inheritdoc
     [[nodiscard]] std::string events_of(const application::teletext::TeletextChanges& changes) override;
+    /// @inheritdoc
     [[nodiscard]] std::string closing_events() override;
+    /// @inheritdoc
     [[nodiscard]] std::string idle_events() override;
+
+    /// @brief Writes the cues the follower holds as `cue` events.
+    /// @return The events, or nothing.
     [[nodiscard]] std::string take_cues();
 
+    /// @brief The magazine of the subtitle page.
     std::uint8_t magazine_;
+    /// @brief The number of the subtitle page.
     std::uint8_t page_;
+    /// @brief Finds the cues in the changes.
     application::teletext::TeletextSubtitleFollower follower_;
 };
 

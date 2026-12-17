@@ -16,7 +16,10 @@
 
 namespace qvn::delivery {
 
-namespace testing { class FrontendProbe; }
+namespace testing {
+/// @brief Reaches the private members of a frontend for the tests.
+class FrontendProbe;
+}
 
 /// @brief The times of the server a frontend runs, which a test shortens so that no case waits for a real deadline.
 struct FrontendTimes {
@@ -43,6 +46,8 @@ public:
     static constexpr std::size_t largest_body = 64 * 1024;
     /// @brief The largest request body of any route, which the server reads at most; no route may state a limit above it.
     static constexpr std::size_t largest_request = 256 * 1024 + 1;
+
+    /// @brief Stops the server.
     ~HttpDeliveryFrontend() override;
 
     /// @brief Sets the times of the server.
@@ -51,6 +56,7 @@ public:
     void set_times(const FrontendTimes& times) noexcept { times_ = times; }
 
 protected:
+    /// @brief Takes the constructors of the lifecycle.
     using application::ListenerLifecycle::ListenerLifecycle;
 
     /// @brief Mounts the routes of the protocol.
@@ -80,12 +86,28 @@ protected:
 
 private:
     friend class testing::FrontendProbe;
+
+    /// @brief Sets the limits, the pool of workers and the handlers of the server, and mounts the routes.
+    /// @param server The server.
     void configure(httplib::Server& server);
+
+    /// @brief Refuses a request whose body has no declared length or is over its limit, before the body is read.
+    /// @param request The request.
+    /// @param response The answer, written when the request is refused.
+    /// @return `Handled` for a refused request, `Unhandled` for one the routes take.
     [[nodiscard]] httplib::Server::HandlerResponse admit_body(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @inheritdoc
     [[nodiscard]] std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) override;
+
+    /// @inheritdoc
     void shutdown() override;
+
+    /// @brief The times of the server.
     FrontendTimes times_;
+    /// @brief The server, or null while the frontend does not serve.
     std::unique_ptr<httplib::Server> server_;
+    /// @brief The thread that serves.
     std::jthread serving_;
 };
 

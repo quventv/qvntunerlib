@@ -59,6 +59,7 @@ std::unique_ptr<ChannelStream> required(std::unique_ptr<ChannelStream> stream)
     return stream;
 }
 
+/// @brief The site of the lines of the sessions.
 constexpr std::string_view site = "teletext.session";
 
 } // namespace
@@ -240,6 +241,7 @@ TeletextSessions::Claim TeletextSessions::claim(std::uint32_t channel)
         return Claim{Marked{pid}, std::move(ended)};
     }
 }
+
 std::expected<void, TeletextOpenError> TeletextSessions::availability(std::uint32_t channel) const
 {
     if (pids_.pid_of(channel).has_value() || learns(channel)) { return {}; }

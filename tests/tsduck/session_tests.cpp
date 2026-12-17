@@ -8,36 +8,43 @@
 #include "tsDuckContext.h"
 #include "tsTuner.h"
 
-// Include Catch after TSDuck: its headers undefine CHECK.
+// TSDuck's headers undefine CHECK: Catch comes after them.
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/tsduck/tsduck_platform.hpp"
-#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
 #include "domain/multiplex.hpp"
+#include "native_platform.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The carrier the cases tune.
 const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
 
 /// @brief A platform that overrides only what is pure, leaving the defaults of its base.
 class BarePlatform final : public adapters::TsduckPlatform {
 public:
+    /// @inheritdoc
     std::string device_to_open(const std::string& asked) const override
     {
         asked_for.push_back(asked);
         return "__absent_fixture_device__";
     }
+    /// @inheritdoc
     std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    /// @inheritdoc
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    /// @inheritdoc
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
+    /// @inheritdoc
     bool supports_quality() const noexcept override { return false; }
+    /// @inheritdoc
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
 
-    /// The names the session asked this platform to resolve.
+    /// @brief The names the session asked this platform to resolve.
     mutable std::vector<std::string> asked_for;
 };
 
@@ -89,6 +96,7 @@ TEST_CASE("A carrier with no pipe to confirm, or that is not terrestrial, is ver
     CHECK(session.verify_reception(carrier));
     CHECK(session.verify_reception(cable));
 }
+
 TEST_CASE("A platform that reads no topology says so, and is destroyed through its base", "[tsduck][platform]")
 {
     std::unique_ptr<adapters::TsduckPlatform> platform = std::make_unique<BarePlatform>();

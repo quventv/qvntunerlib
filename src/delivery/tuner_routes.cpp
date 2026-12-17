@@ -13,8 +13,12 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The path of the usage of the tuners.
 constexpr std::string_view tuners_path = "/api/v1/tuners";
 
+/// @brief Gets the name of what holds a tuner, as the document writes it.
+/// @param use What holds the tuner.
+/// @return The name.
 [[nodiscard]] constexpr std::string_view code_of(application::TunerUseKind use) noexcept
 {
     using Kind = application::TunerUseKind;
@@ -28,7 +32,6 @@ constexpr std::string_view tuners_path = "/api/v1/tuners";
     }
     std::unreachable();
 }
-
 
 } // namespace
 

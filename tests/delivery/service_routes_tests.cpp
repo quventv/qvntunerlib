@@ -14,6 +14,9 @@ using namespace qvn;
 
 namespace {
 
+/// @brief Makes a request for a path.
+/// @param path The path.
+/// @return The request.
 httplib::Request request_for(const char* path)
 {
     httplib::Request request;

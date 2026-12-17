@@ -40,16 +40,45 @@ public:
     void refuse_oversized(httplib::Response& response) const override;
 
 private:
+    /// @brief Finds the service a path names, writing the refusal when it names none.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return The identity, or nothing.
     [[nodiscard]] std::optional<domain::ServiceIdentity> service_of(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Checks the token of a request that changes a logo.
+    /// @param request The request.
+    /// @param response The answer, which receives the refusal.
+    /// @return True when the request may go on.
     [[nodiscard]] bool permits(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Writes the refusal of the catalogue.
+    /// @param response The answer.
+    /// @param error The refusal.
     void fail(httplib::Response& response, application::LogoError error) const;
+
+    /// @brief Serves `GET`.
+    /// @param request The request.
+    /// @param response The answer.
     void serve(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves `PUT`.
+    /// @param request The request.
+    /// @param response The answer.
     void keep(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Serves `DELETE`.
+    /// @param request The request.
+    /// @param response The answer.
     void drop(const httplib::Request& request, httplib::Response& response) const;
 
+    /// @brief The line-up whose numbers the paths name.
     const application::LineupSource& lineup_;
+    /// @brief The catalogue of the logos.
     application::LogoCatalogue& logos_;
+    /// @brief Checks the token; made when the routes are mounted.
     std::optional<TokenGate> gate_;
+    /// @brief Takes the lines of the routes.
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

@@ -1,10 +1,12 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <memory>
 #include <mutex>
-#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,8 +18,8 @@
 #include "application/silent_diagnostics.hpp"
 #include "delivery/guide_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
-#include "native_api_doubles.hpp"
 #include "memory_logos.hpp"
+#include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn;
@@ -29,31 +31,40 @@ using domain::ServiceId;
 
 namespace {
 
+/// @brief The instant the cases start from.
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Serves the events a case sets.
 class SettableEvents final : public application::GuideEventSource {
 public:
+    /// @inheritdoc
     std::vector<GuideEvent> events() const override
     {
         const std::scoped_lock lock(mutex);
         return held;
     }
+    /// @inheritdoc
     void report_invalid() const noexcept override {}
 
+    /// @brief Guards the events.
     mutable std::mutex mutex;
+    /// @brief The events served.
     std::vector<GuideEvent> held;
 };
 
 /// @brief Tells the instant a case sets.
 class SetWallClock final : public application::WallClock {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::chrono::sys_seconds now() const override { return at.load(); }
 
+    /// @brief The instant told.
     std::atomic<std::chrono::sys_seconds> at{noon};
 };
 
+/// @brief Serves the guide routes over a frontend on a free port.
 struct Served {
+    /// @brief Starts the frontend.
     Served()
         : signal(1), api(guide, lineup, logos, scans, recordings, "", signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               delivery::NativeApiFrontend::default_signal_pace, {},
@@ -62,6 +73,8 @@ struct Served {
         port = api.start("127.0.0.1", 0).value();
     }
 
+    /// @brief Reads the guide on the air.
+    /// @return The document.
     nlohmann::json get()
     {
         const auto reply = httplib::Client("127.0.0.1", port).Get("/api/v1/guide/now");
@@ -70,21 +83,41 @@ struct Served {
         return nlohmann::json::parse(reply->body);
     }
 
+    /// @brief The clock the guide reads.
     SetWallClock wall;
+    /// @brief Keeps the lines the clock writes.
     testing::RecordingDiagnostics diagnostics;
+    /// @brief The comparison of the clock with the network.
     application::NetworkClock network{wall, diagnostics};
+    /// @brief The guide the frontend reads.
     testing::SettableGuide guide;
+    /// @brief The logos the frontend reads.
     qvn::application::LogoArchive logos = qvn::testing::memory_logos();
+    /// @brief The line-up the frontend reads.
     testing::SettableLineup lineup;
+    /// @brief The events the routes read.
     SettableEvents events;
+    /// @brief The scans the frontend controls.
     testing::ScriptedScans scans;
+    /// @brief The signal the frontend reads.
     application::SignalBoard signal;
+    /// @brief The devices the frontend lists.
     testing::SettableDevices devices;
+    /// @brief The recording leases, disabled.
     application::DisabledRecordingLeases recordings;
+    /// @brief The frontend under test.
     delivery::NativeApiFrontend api;
+    /// @brief The port the frontend listens on.
     std::uint16_t port = 0;
 };
 
+/// @brief Makes an event of a service of the multiplex 8572.203.
+/// @param service The service.
+/// @param id The event identifier.
+/// @param starts The start.
+/// @param lasts The duration.
+/// @param title The title.
+/// @return The event.
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title)
 {
     return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), "Breve"};

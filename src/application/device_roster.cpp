@@ -93,6 +93,7 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
     pass.removals.insert(pass.removals.end(), pass.additions.begin(), pass.additions.end());
     return std::move(pass.removals);
 }
+
 std::optional<std::size_t> DeviceRoster::ordinal_of(std::size_t position) const
 {
     const std::scoped_lock lock(mutex_);

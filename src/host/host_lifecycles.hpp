@@ -28,6 +28,7 @@ public:
     [[nodiscard]] bool stop_requested() const override;
 
 private:
+    /// @brief The flag a signal handler writes.
     const std::atomic_bool& stop_;
 };
 
@@ -42,7 +43,9 @@ public:
     [[nodiscard]] static std::expected<std::unique_ptr<ChildLifecycle>, std::string> watch(
         std::uint32_t parent, const std::atomic_bool& stop, std::ostream& output);
 
+    /// @brief Releases the watch on the parent.
     ~ChildLifecycle() override;
+
     /// @inheritdoc
     void ready(const application::ReadyNotice& notice) override;
     /// @inheritdoc
@@ -52,12 +55,22 @@ public:
     [[nodiscard]] bool parent_gone() const;
 
 private:
+    /// @brief The handle on the parent process, of the platform.
     class ParentWatch;
+
+    /// @brief Holds the watch.
+    /// @param parent The watch on the parent.
+    /// @param stop The flag a signal handler writes.
+    /// @param output The output of the ready notice.
     ChildLifecycle(std::unique_ptr<ParentWatch> parent, const std::atomic_bool& stop, std::ostream& output) noexcept;
 
+    /// @brief The watch on the parent.
     std::unique_ptr<ParentWatch> parent_;
+    /// @brief The flag a signal handler writes.
     const std::atomic_bool& stop_;
+    /// @brief The output of the ready notice.
     std::ostream& output_;
+    /// @brief Whether the ready notice was written.
     bool announced_ = false;
 };
 

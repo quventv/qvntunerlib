@@ -135,21 +135,37 @@ public:
     [[nodiscard]] bool closed() const;
 
 private:
+    /// @brief One page held.
     struct Entry {
+        /// @brief The page, shared with the changes that name it.
         std::shared_ptr<const TeletextPage> page;
     };
 
+    /// @brief Drops the page stored longest ago; the lock is held.
     void drop_oldest();
+
+    /// @brief Points the latest sub-code of a page number at the most recently stored one still held; the lock is held.
+    /// @param magazine The magazine.
+    /// @param page_number The page number.
     void refresh_latest(std::uint8_t magazine, std::uint8_t page_number);
 
+    /// @brief Takes the lines about what the cache evicts.
     Diagnostics& diagnostics_;
+    /// @brief Guards every other member.
     mutable std::mutex mutex_;
+    /// @brief Wakes the readers that wait for a change.
     mutable std::condition_variable changed_;
+    /// @brief The pages held, by key.
     std::map<TeletextPageKey, Entry> pages_;
+    /// @brief The sub-code stored last of each magazine and page number.
     std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint16_t> latest_;
+    /// @brief The changes remembered, the oldest first.
     std::deque<TeletextPageChange> changes_;
+    /// @brief The order the pages were stored in.
     RecencyIndex<TeletextPageKey> recency_;
+    /// @brief The number of the latest change.
     std::uint64_t sequence_ = 0;
+    /// @brief Whether the cache was closed.
     bool closed_ = false;
 };
 

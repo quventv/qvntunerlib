@@ -10,7 +10,6 @@
 #include <optional>
 #include <ranges>
 #include <span>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,19 +23,19 @@
 #include "../support/eventually.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
+#include "adapters/satip/satip_frontend.hpp"
+#include "adapters/satip/satip_reception_report.hpp"
 #include "adapters/satip/satip_session.hpp"
-#include "application/band_plan_registry.hpp"
-#include "application/silent_diagnostics.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
+#include "adapters/satip/satip_transport.hpp"
+#include "adapters/satip/satip_tuning.hpp"
+#include "adapters/socket_runtime.hpp"
+#include "application/band_plan_registry.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "delivery/satip_announcement.hpp"
 #include "delivery/satip_description_frontend.hpp"
-#include "adapters/satip/satip_frontend.hpp"
-#include "adapters/satip/satip_tuning.hpp"
-#include "adapters/satip/satip_transport.hpp"
-#include "adapters/satip/satip_reception_report.hpp"
-#include "adapters/socket_runtime.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
 #include "recording_diagnostics.hpp"
 
@@ -52,6 +51,8 @@ using namespace std::chrono_literals;
 namespace {
 
 /// @brief Writes what a port took as text, one line each: the level name, then the message.
+/// @param diagnostics The port.
+/// @return The text.
 std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 {
     std::string text;
@@ -62,10 +63,16 @@ std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
 /// @brief Publishes whole TS packets until reception stops.
 class Reception final : public application::MultiplexStream {
 public:
+    /// @brief Takes what the reception publishes to and counts its starts in.
+    /// @param packets The fan-out the packets go to.
+    /// @param signal The signal board.
+    /// @param starts The count of starts.
     Reception(application::PacketFanOut& packets, application::SignalBoard& signal, std::atomic<unsigned>& starts)
         : packets_(packets), signal_(signal), starts_(starts) {}
+    /// @brief Stops the reception.
     ~Reception() override { stop(); }
 
+    /// @inheritdoc
     std::expected<void, application::TunerError> start(const domain::Multiplex&) override
     {
         ++starts_;
@@ -87,6 +94,7 @@ public:
         return {};
     }
 
+    /// @inheritdoc
     void stop() noexcept override
     {
         if (worker_.joinable()) {
@@ -96,59 +104,92 @@ public:
             packets_.close();
         }
     }
+
 private:
+    /// @brief The fan-out the packets go to.
     application::PacketFanOut& packets_;
+    /// @brief The signal board.
     application::SignalBoard& signal_;
+    /// @brief The count of starts.
     std::atomic<unsigned>& starts_;
+    /// @brief The thread that publishes.
     std::jthread worker_;
 };
 
+/// @brief A filter that keeps every byte.
 class PassFilter final : public application::ServiceFilter {
 public:
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t> bytes, std::vector<std::uint8_t>& kept) override
     {
         kept.insert(kept.end(), bytes.begin(), bytes.end());
     }
 };
 
+/// @brief Makes receptions and filters that publish whole packets.
 class Factory final : public application::ReceptionFactory {
 public:
+    /// @brief Takes the signal board.
+    /// @param signal The signal board.
     explicit Factory(application::SignalBoard& signal) : signal_(signal) {}
+    /// @inheritdoc
     std::unique_ptr<application::MultiplexStream> stream(std::size_t, application::PacketFanOut& packets) override
     {
         return std::make_unique<Reception>(packets, signal_, starts);
     }
+    /// @inheritdoc
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override { return std::make_unique<PassFilter>(); }
+    /// @brief How many receptions were started.
     std::atomic<unsigned> starts{0};
+
 private:
+    /// @brief The signal board.
     application::SignalBoard& signal_;
 };
 
+/// @brief A frontend over a line-up of two channels and the factory that serves them.
 struct Rig {
+    /// @brief Composes the frontend.
     Rig() : sharing(1, 100ms), factory(signal), streams(lineup, sharing, factory, ids, 128 * 1024),
         frontend(streams, signal, std::make_shared<application::SilentDiagnostics>())
     {
         lineup.replace({channel(1, first), channel(2, second)});
     }
+    /// @brief Makes a channel.
+    /// @param number The assigned number.
+    /// @param carrier The carrier.
+    /// @return The channel.
     static application::Channel channel(std::uint32_t number, std::shared_ptr<const domain::Multiplex> carrier)
     {
         return {application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(1), std::nullopt, "fixture"}, number}, std::move(carrier)};
     }
+    /// @brief The carrier of the first channel.
     std::shared_ptr<const domain::Multiplex> first = std::make_shared<domain::TerrestrialMultiplex>(
         *domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
+    /// @brief The carrier of the second channel.
     std::shared_ptr<const domain::Multiplex> second = std::make_shared<domain::CableMultiplex>(*domain::Frequency::from_hertz(682'000'000), 6'900'000);
+    /// @brief The line-up.
     application::Lineup lineup;
+    /// @brief The sharing of the tuner.
     application::MultiplexSharing sharing;
+    /// @brief The signal board.
     application::SignalBoard signal{1};
+    /// @brief The factory of receptions.
     Factory factory;
+    /// @brief The identifiers of recording leases.
     delivery::SystemRecordingLeaseIds ids;
+    /// @brief The streams of the channels.
     application::TunedChannelStreams streams;
+    /// @brief The frontend under test.
     adapters::SatIpFrontend frontend;
 };
 
 /// @brief Exchanges bounded RTSP requests with the test listener.
 class RawControl final {
 public:
+    /// @brief Connects to the control port.
+    /// @param port The port.
+    /// @exception std::runtime_error The connection could not be made.
     explicit RawControl(std::uint16_t port)
     {
         socket_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -158,10 +199,12 @@ public:
             throw std::runtime_error("RTSP fixture could not connect");
         }
     }
+    /// @brief Closes the connection.
     ~RawControl() { close(); }
     RawControl(const RawControl&) = delete;
     RawControl& operator=(const RawControl&) = delete;
 
+    /// @brief Closes the connection.
     void close() noexcept
     {
         if (socket_ != INVALID_SOCKET) {
@@ -170,6 +213,10 @@ public:
         }
     }
 
+    /// @brief Sends a request and reads the answer up to its blank line.
+    /// @param request The request.
+    /// @return The answer.
+    /// @exception std::runtime_error The request could not be sent or no complete answer came.
     std::string exchange(std::string_view request)
     {
         while (!request.empty()) {
@@ -191,12 +238,16 @@ public:
     }
 
 private:
+    /// @brief Starts the socket runtime of the platform.
     delivery::UdpSocket winsock_;
+    /// @brief The connection.
     socket_t socket_ = INVALID_SOCKET;
 };
 
 /// @brief Reserves one adjacent even/odd UDP receiver pair.
 struct RtpPorts {
+    /// @brief Binds a pair of adjacent ports.
+    /// @exception std::runtime_error No pair could be bound.
     RtpPorts()
     {
         for (unsigned attempt = 0; attempt < 32; ++attempt) {
@@ -211,17 +262,29 @@ struct RtpPorts {
         }
         throw std::runtime_error("No UDP port pair available for RTSP fixture");
     }
+    /// @brief The receiver of the frames, on the even port.
     std::unique_ptr<delivery::UdpSocket> rtp;
+    /// @brief The receiver of the reports, on the odd port.
     std::unique_ptr<delivery::UdpSocket> rtcp;
+    /// @brief The even port.
     std::uint16_t port = 0;
 };
 
+/// @brief Writes a SETUP request.
+/// @param port The control port.
+/// @param transport The transport header.
+/// @return The request.
 std::string setup_request(std::uint16_t port, std::string_view transport)
 {
     return std::format("SETUP rtsp://127.0.0.1:{}/?freq=546&bw=8&msys=dvbt2&plp=7&pids=all RTSP/1.0\r\nCSeq: 1\r\nTransport: {}\r\n\r\n",
         port, transport);
 }
 
+/// @brief Reads the value of a header of an answer, up to its first parameter.
+/// @param response The answer.
+/// @param name The name of the header.
+/// @return The value.
+/// @exception std::runtime_error The header is absent.
 std::string header(std::string_view response, std::string_view name)
 {
     const auto marker = std::format("\r\n{}: ", name);
@@ -232,21 +295,126 @@ std::string header(std::string_view response, std::string_view name)
     return std::string(value);
 }
 
+/// @brief Writes an OPTIONS request that keeps a session.
+/// @param port The control port.
+/// @param session The session.
+/// @param sequence The sequence number.
+/// @return The request.
 std::string keepalive(std::uint16_t port, std::string_view session, unsigned sequence)
 {
     return std::format("OPTIONS rtsp://127.0.0.1:{}/ RTSP/1.0\r\nCSeq: {}\r\nSession: {}\r\n\r\n", port, sequence, session);
 }
 
+/// @brief Writes a transport header for a pair of ports.
+/// @param port The even port.
+/// @return The header.
 std::string valid_transport(std::uint16_t port)
 {
     return std::format("RTP/AVP;unicast;client_port={}-{}", port, static_cast<unsigned>(port) + 1);
 }
 
 /// @brief Waits until the tuner is free again; the guard is ten seconds, which costs time only when it never is.
+/// @param rig The rig.
+/// @return `true` when the tuner became free; otherwise `false`.
 bool wait_free(Rig& rig)
 {
     return qvn::testing::eventually([&] { return !rig.sharing.locked_to(0); }, 10s);
 }
+
+/// @brief Makes the description of a device with two systems, as the compiled `uk` plan holds.
+/// @return The description.
+delivery::SatIpDeviceDescription uk_device()
+{
+    const auto plan = application::BandPlanRegistry::embedded().make("uk");
+    REQUIRE(plan);
+    auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, **plan, 1);
+    return qvn::testing::present(device);
+}
+
+/// @brief The type of a SAT>IP device.
+constexpr std::string_view satip_type = "urn:ses-com:device:SatIPServer:1";
+/// @brief The identifier of the device of the cases.
+constexpr std::string_view device_uuid = "uuid:3c696e70-0000-4000-8000-000010ab12cd";
+
+/// @brief Writes a search.
+/// @param target The target.
+/// @param manager The value of the `MAN` header.
+/// @return The datagram.
+std::string search(std::string_view target, std::string_view manager = "\"ssdp:discover\"")
+{
+    return std::format("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: {}\r\nMX: 2\r\nST: {}\r\n\r\n", manager, target);
+}
+
+/// @brief Finds a UDP port nobody holds right now.
+/// @return The port.
+std::uint16_t free_udp_port()
+{
+    delivery::UdpSocket probe;
+    const auto port = probe.bind("127.0.0.1", 0);
+    REQUIRE(port);
+    return qvn::testing::present(port);
+}
+
+/// @brief Sends searches to a port for a while and gives the first answer, or nothing.
+/// @param port The port.
+/// @param attempts How many searches to send at most.
+/// @return The answer, or empty.
+std::string answer_to_search(std::uint16_t port, int attempts)
+{
+    const auto searched = delivery::UdpAddresses().address("127.0.0.1", port);
+    REQUIRE(searched);
+    delivery::UdpSocket client;
+    REQUIRE(client.valid());
+    REQUIRE(client.bind("127.0.0.1", 0));
+    const auto text = search("ssdp:all");
+    const std::span bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    for (int attempt = 0; attempt < attempts; ++attempt) {
+        REQUIRE(client.send(bytes, qvn::testing::present(searched)));
+        sockaddr_in sender{};
+        if (const auto datagram = client.receive(100, sender)) { return std::string(datagram->begin(), datagram->end()); }
+    }
+    return {};
+}
+
+/// @brief Owns one socket a case opened with the system call and closes it.
+class OpenedSocket final {
+public:
+#if defined(_WIN32)
+    /// @brief A socket of the platform.
+    using Handle = SOCKET;
+    /// @brief The value of a socket that is not open.
+    static constexpr Handle none = INVALID_SOCKET;
+#else
+    /// @brief A socket of the platform.
+    using Handle = int;
+    /// @brief The value of a socket that is not open.
+    static constexpr Handle none = -1;
+#endif
+
+    /// @brief Takes a handle, which may be the one the system gives for a refusal.
+    /// @param handle The handle.
+    explicit OpenedSocket(Handle handle) noexcept : handle_(handle) {}
+    /// @brief Closes the socket.
+    ~OpenedSocket()
+    {
+        if (!valid()) { return; }
+#if defined(_WIN32)
+        ::closesocket(handle_);
+#else
+        ::close(handle_);
+#endif
+    }
+    OpenedSocket(const OpenedSocket&) = delete;
+    OpenedSocket& operator=(const OpenedSocket&) = delete;
+
+    /// @brief Determines whether the system gave a socket.
+    /// @return `true` when it did; otherwise `false`.
+    [[nodiscard]] bool valid() const noexcept { return handle_ != none; }
+
+private:
+    /// @brief The handle.
+    Handle handle_;
+};
 
 } // namespace
 
@@ -359,9 +527,13 @@ TEST_CASE("The real SAT>IP client shares a reception with a native recording and
 TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP device", "[satip][server]")
 {
     Rig rig;
+    /// @brief A plan of the two carriers of the rig.
     class Plan final : public application::CarrierPlan {
     public:
+        /// @brief Takes the rig.
+        /// @param source The rig.
         explicit Plan(const Rig& source) : source_(source) {}
+        /// @inheritdoc
         std::vector<application::CarrierAlternatives> groups() const override
         {
             std::vector<application::CarrierAlternatives> result;
@@ -370,6 +542,7 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
             return result;
         }
     private:
+        /// @brief The rig.
         const Rig& source_;
     } plan(rig);
     const auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala <TV> & \"studio\"", 8554, plan, 1);
@@ -554,7 +727,9 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
 
 TEST_CASE("An internal viewer factory exception is forwarded once without its text", "[satip][server]")
 {
+    /// @brief A source of streams that throws when asked for one.
     class ThrowingViewer final : public application::MultiplexStreams {
+        /// @inheritdoc
         std::expected<application::MultiplexView, application::ChannelOpenError> open_multiplex(const domain::Multiplex&) override
         {
             throw std::runtime_error("fixture confidential diagnostic");
@@ -639,18 +814,29 @@ TEST_CASE("SES1 reports only counters with an explicit scale and bounded percent
 TEST_CASE("A failing transport reader closes its session while a subsequent local viewer can receive", "[satip][server]")
 {
     Rig rig;
+    /// @brief A stream that throws when read and counts its closing.
     class ThrowingStream final : public application::ChannelStream {
     public:
+        /// @brief Takes the count of closings.
+        /// @param closed The count.
         explicit ThrowingStream(std::atomic<unsigned>& closed) : closed_(closed) {}
+        /// @brief Counts the closing.
         ~ThrowingStream() override { ++closed_; }
+        /// @inheritdoc
         std::expected<std::vector<std::uint8_t>, application::StreamEnd> read(std::chrono::milliseconds) override
         { throw std::runtime_error("fixture transport diagnostic"); }
+
     private:
+        /// @brief The count of closings.
         std::atomic<unsigned>& closed_;
     };
+    /// @brief A source whose first stream throws and whose others come from a healthy source.
     class FirstFails final : public application::MultiplexStreams {
     public:
+        /// @brief Takes the healthy source.
+        /// @param healthy The source.
         explicit FirstFails(application::MultiplexStreams& healthy) : healthy_(healthy) {}
+        /// @inheritdoc
         std::expected<application::MultiplexView, application::ChannelOpenError> open_multiplex(const domain::Multiplex& carrier) override
         {
             if (first_) {
@@ -659,9 +845,13 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
             }
             return healthy_.open_multiplex(carrier);
         }
+        /// @brief How many failing streams were closed.
         std::atomic<unsigned> closed{0};
+
     private:
+        /// @brief The healthy source.
         application::MultiplexStreams& healthy_;
+        /// @brief Whether the next stream is the failing one.
         bool first_ = true;
     } streams(rig.streams);
     rig.signal.publish(0, {true, std::nullopt, std::nullopt});
@@ -699,28 +889,6 @@ TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[
     invalid.fields = std::string(1025, '0');
     CHECK_THROWS_AS(report.packet(0, std::nullopt, 0, invalid), std::invalid_argument);
 }
-
-namespace {
-
-
-/// @brief Makes the description of a device with two systems, as the compiled `uk` plan holds.
-delivery::SatIpDeviceDescription uk_device()
-{
-    const auto plan = application::BandPlanRegistry::embedded().make("uk");
-    REQUIRE(plan);
-    auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, **plan, 1);
-    return qvn::testing::present(device);
-}
-
-constexpr std::string_view satip_type = "urn:ses-com:device:SatIPServer:1";
-constexpr std::string_view device_uuid = "uuid:3c696e70-0000-4000-8000-000010ab12cd";
-
-std::string search(std::string_view target, std::string_view manager = "\"ssdp:discover\"")
-{
-    return std::format("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: {}\r\nMX: 2\r\nST: {}\r\n\r\n", manager, target);
-}
-
-} // namespace
 
 TEST_CASE("A search for everything, for root devices, for the SAT>IP type or for this device is answered with its target", "[satip][ssdp]")
 {
@@ -788,37 +956,6 @@ TEST_CASE("An announcement on a loopback address does not start", "[satip][ssdp]
 
     CHECK_FALSE(announcement.started());
 }
-
-namespace {
-
-/// @brief Finds a UDP port nobody holds right now.
-std::uint16_t free_udp_port()
-{
-    delivery::UdpSocket probe;
-    const auto port = probe.bind("127.0.0.1", 0);
-    REQUIRE(port);
-    return qvn::testing::present(port);
-}
-
-/// @brief Sends searches to a port for a while and gives the first answer, or nothing.
-std::string answer_to_search(std::uint16_t port, int attempts)
-{
-    const auto searched = delivery::UdpAddresses().address("127.0.0.1", port);
-    REQUIRE(searched);
-    delivery::UdpSocket client;
-    REQUIRE(client.valid());
-    REQUIRE(client.bind("127.0.0.1", 0));
-    const auto text = search("ssdp:all");
-    const std::span bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    for (int attempt = 0; attempt < attempts; ++attempt) {
-        REQUIRE(client.send(bytes, qvn::testing::present(searched)));
-        sockaddr_in sender{};
-        if (const auto datagram = client.receive(100, sender)) { return std::string(datagram->begin(), datagram->end()); }
-    }
-    return {};
-}
-
-} // namespace
 
 TEST_CASE("An announcement answers a search sent to the port of its group, with the description and the device", "[satip][ssdp][multicast]")
 {
@@ -999,42 +1136,6 @@ TEST_CASE("The SAT>IP frontends of the build open nothing until started and keep
     made->stop();
     CHECK(diagnostics->count(DiagnosticLevel::info, "frontend.stopped") == 2);
 }
-
-namespace {
-
-/// @brief Owns one socket a case opened with the system call and closes it.
-class OpenedSocket final {
-public:
-#if defined(_WIN32)
-    using Handle = SOCKET;
-    static constexpr Handle none = INVALID_SOCKET;
-#else
-    using Handle = int;
-    static constexpr Handle none = -1;
-#endif
-
-    /// @brief Takes a handle, which may be the one the system gives for a refusal.
-    explicit OpenedSocket(Handle handle) noexcept : handle_(handle) {}
-    ~OpenedSocket()
-    {
-        if (!valid()) { return; }
-#if defined(_WIN32)
-        ::closesocket(handle_);
-#else
-        ::close(handle_);
-#endif
-    }
-    OpenedSocket(const OpenedSocket&) = delete;
-    OpenedSocket& operator=(const OpenedSocket&) = delete;
-
-    /// @brief Determines whether the system gave a socket.
-    [[nodiscard]] bool valid() const noexcept { return handle_ != none; }
-
-private:
-    Handle handle_;
-};
-
-} // namespace
 
 TEST_CASE("A socket runtime released inside another leaves sockets open to the outer one", "[satip][sockets]")
 {

@@ -20,7 +20,9 @@ namespace qvn::host {
 /// @brief Limits repeated log messages at one source site and severity with monotonic time.
 class RepeatGate final {
 public:
+    /// @brief The monotonic clock the allowances are measured on.
     using Clock = std::chrono::steady_clock;
+
     /// @brief The most messages from one site in one window.
     static constexpr unsigned limit = 5;
     /// @brief The duration before a site's allowance renews.
@@ -35,13 +37,26 @@ public:
     [[nodiscard]] std::optional<std::uint64_t> allow(const spdlog::details::log_msg& message, Clock::time_point now);
 
 private:
+    /// @brief A source site and a severity: the file or the logger name, the line and the level.
     using Site = std::tuple<std::string, int, spdlog::level::level_enum>;
+
+    /// @brief The allowance of one site and the messages refused since the last admitted one.
     struct Window {
+        /// @brief Counts the messages admitted.
         application::RateWindow rate{limit, window};
+        /// @brief The messages refused since the window began.
         std::uint64_t suppressed = 0;
     };
+
+    /// @brief Takes one message out of the allowance of a site.
+    /// @param state The allowance.
+    /// @param now The time of the message.
+    /// @return The refused count of the earlier window for the first message of a window, zero for another, or nothing when refused.
     [[nodiscard]] std::optional<std::uint64_t> consume(Window& state, Clock::time_point now) const;
+
+    /// @brief The allowance of each site seen.
     std::map<Site, Window> sites_;
+    /// @brief The allowance the sites past the maximum share.
     Window overflow_;
 };
 
@@ -69,8 +84,11 @@ protected:
     void set_formatter_(std::unique_ptr<spdlog::formatter> formatter) override;
 
 private:
+    /// @brief Decides which messages are admitted.
     RepeatGate gate_;
+    /// @brief The sinks that take the admitted messages.
     std::vector<spdlog::sink_ptr> outputs_;
+    /// @brief Reads the monotonic time.
     Now now_;
 };
 

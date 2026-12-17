@@ -54,6 +54,13 @@ namespace {
     return std::unexpected(std::format("Duplicate backend registration: {}", name));
 }
 
+/// @brief Adds a backend that is made from a request.
+/// @tparam Backend The backend.
+/// @param catalogue The catalogue to fill.
+/// @param name The name of the backend.
+/// @param decoding The decoder every request carries, or null.
+/// @param diagnostic What reports the faults of the streams, or null.
+/// @return Nothing, or that the name was added twice.
 template <typename Backend>
     requires std::derived_from<Backend, application::TunerBackend> && std::constructible_from<Backend, application::BackendRequest>
 std::expected<void, std::string> add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,

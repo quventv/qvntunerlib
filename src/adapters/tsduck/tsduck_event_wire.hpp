@@ -62,10 +62,15 @@ class EventDetailsWire final {
 public:
     /// @brief Names the event the details belong to and what they say.
     struct Described {
+        /// @brief The original network of the service.
         std::uint16_t network;
+        /// @brief The transport stream of the service.
         std::uint16_t transport;
+        /// @brief The service.
         std::uint16_t service;
+        /// @brief The event.
         std::uint16_t event;
+        /// @brief What the descriptors of the event said.
         domain::EventDetails details;
     };
 

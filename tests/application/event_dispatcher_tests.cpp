@@ -5,8 +5,8 @@
 #include <functional>
 #include <future>
 #include <latch>
-#include <new>
 #include <memory>
+#include <new>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -16,35 +16,71 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "application/event_dispatcher.hpp"
-#include "application/silent_diagnostics.hpp"
 #include "../support/eventually.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/event_dispatcher.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
 
 namespace {
 
-// A value of each kind the queue is tested with.
+/// @brief A value of each kind the queue is tested with.
 struct Probe {
-    enum class Kind { progress, fact, missed, ended };
+    /// @brief The kinds of event.
+    enum class Kind {
+        /// @brief Progress, which a newer one of its subject replaces.
+        progress,
+        /// @brief A fact, which is never replaced.
+        fact,
+        /// @brief The count of the events lost.
+        missed,
+        /// @brief The end of the subscription.
+        ended
+    };
 
+    /// @brief The number the queue gave the event.
     std::uint64_t sequence = 0;
+    /// @brief The kind.
     Kind kind = Kind::fact;
+    /// @brief What the progress is about.
     int subject = 0;
+    /// @brief The value the event carries.
     int value = 0;
+    /// @brief The events a `missed` event counts.
     std::uint64_t lost = 0;
 };
 
+/// @brief The rules of the queue of probes.
 struct ProbePolicy {
+    /// @brief Tells whether a newer event replaces a pending one.
+    /// @param older The pending event.
+    /// @param newer The new event.
+    /// @return `true` for two progress events of one subject; otherwise, `false`.
     [[nodiscard]] static bool replaces(const Probe& older, const Probe& newer) noexcept
     {
         return older.kind == Probe::Kind::progress && newer.kind == Probe::Kind::progress && older.subject == newer.subject;
     }
+    /// @brief Writes the number of an event into it.
+    /// @param event The event.
+    /// @param number The number.
     static void stamp(Probe& event, std::uint64_t number) noexcept { event.sequence = number; }
+
+    /// @brief Makes the event that counts the events lost.
+    /// @param count The events lost.
+    /// @param number The number of the event.
+    /// @return The event.
     [[nodiscard]] static Probe missed(std::uint64_t count, std::uint64_t number) { return Probe{number, Probe::Kind::missed, 0, 0, count}; }
+
+    /// @brief Makes the event that ends the subscription.
+    /// @param number The number of the event.
+    /// @return The event.
     [[nodiscard]] static Probe ended(std::uint64_t number) { return Probe{number, Probe::Kind::ended, 0, 0, 0}; }
+
+    /// @brief Reads the count a `missed` event holds.
+    /// @param event The event.
+    /// @return The count, or nothing for another kind.
     [[nodiscard]] static std::optional<std::uint64_t> missed_count(const Probe& event) noexcept
     {
         return event.kind == Probe::Kind::missed ? std::optional<std::uint64_t>(event.lost) : std::nullopt;
@@ -55,9 +91,20 @@ static_assert(EventPolicy<ProbePolicy, Probe>);
 
 using ProbeQueue = EventQueue<Probe, ProbePolicy>;
 
+/// @brief Makes a progress event.
+/// @param subject What it is about.
+/// @param value The value.
+/// @return The event.
 Probe progress(int subject, int value) { return Probe{0, Probe::Kind::progress, subject, value, 0}; }
+/// @brief Makes a fact.
+/// @param value The value.
+/// @return The event.
 Probe fact(int value) { return Probe{0, Probe::Kind::fact, 0, value, 0}; }
 
+/// @brief Takes every event out of a queue.
+/// @tparam Queue The type of the queue.
+/// @param queue The queue.
+/// @return The events, in order.
 template <class Queue>
 std::vector<Probe> drain(Queue& queue)
 {
@@ -66,9 +113,11 @@ std::vector<Probe> drain(Queue& queue)
     return taken;
 }
 
-// Records what it is given; a case can hold it.
+/// @brief Records what it is given; a case can hold it.
 class Recorder final {
 public:
+    /// @brief Takes an event, waiting while the case holds the receiver.
+    /// @param event The event.
     void deliver(const Probe& event) noexcept
     {
         std::function<void(const Probe&)> hook;
@@ -85,34 +134,56 @@ public:
         changed_.notify_all();
     }
 
+    /// @brief Makes the next delivery wait.
     void hold() { const std::scoped_lock lock(mutex_); closed_ = true; entered_ = false; }
+
+    /// @brief Lets the waiting delivery go on.
     void release() { const std::scoped_lock lock(mutex_); closed_ = false; gate_.notify_all(); }
+
+    /// @brief Sets a function that runs for each event.
+    /// @param hook The function.
     void on_event(std::function<void(const Probe&)> hook) { const std::scoped_lock lock(mutex_); on_event_ = std::move(hook); }
 
+    /// @brief Waits until a delivery has begun.
+    /// @return `true` if one did within ten seconds; otherwise, `false`.
     bool wait_entered()
     {
         std::unique_lock lock(mutex_);
         return changed_.wait_for(lock, 10s, [&] { return entered_; });
     }
 
+    /// @brief Waits until some events were recorded.
+    /// @param count The number of events.
+    /// @return `true` if that many came within ten seconds; otherwise, `false`.
     bool wait_for_count(std::size_t count)
     {
         std::unique_lock lock(mutex_);
         return changed_.wait_for(lock, 10s, [&] { return events_.size() >= count; });
     }
 
+    /// @brief Gets the events recorded.
+    /// @return The events, in order.
     [[nodiscard]] std::vector<Probe> events() const { const std::scoped_lock lock(mutex_); return events_; }
 
 private:
+    /// @brief Guards the state.
     mutable std::mutex mutex_;
+    /// @brief Signalled when a delivery begins or an event is recorded.
     std::condition_variable changed_;
+    /// @brief Signalled when the case releases the receiver.
     std::condition_variable gate_;
+    /// @brief The events recorded.
     std::vector<Probe> events_;
+    /// @brief The function that runs for each event.
     std::function<void(const Probe&)> on_event_;
+    /// @brief Whether the case holds the receiver.
     bool closed_ = false;
+    /// @brief Whether a delivery has begun.
     bool entered_ = false;
 };
 
+/// @brief Makes a port that writes nothing.
+/// @return The port.
 std::shared_ptr<Diagnostics> quiet() { return std::make_shared<SilentDiagnostics>(); }
 
 } // namespace
@@ -601,13 +672,19 @@ TEST_CASE("A queue full of facts and one progress takes a newer progress in the 
 
 namespace {
 
-// A policy whose marker can fail to be made.
+/// @brief A policy whose marker can fail to be made.
 struct FailingMissedPolicy : ProbePolicy {
+    /// @brief Makes the marker, or throws when a case says so.
+    /// @param count The events lost.
+    /// @param number The number of the event.
+    /// @return The event.
+    /// @exception std::bad_alloc The case asked for a failure.
     [[nodiscard]] static Probe missed(std::uint64_t count, std::uint64_t number)
     {
         if (fail) { throw std::bad_alloc(); }
         return ProbePolicy::missed(count, number);
     }
+    /// @brief Whether the marker fails.
     static inline bool fail = false;
 };
 
@@ -662,8 +739,12 @@ TEST_CASE("An overflow whose marker cannot be made keeps the progress and the fa
 
 namespace {
 
-// Subject zero replaces every pending progress.
+/// @brief A policy where subject zero replaces every pending progress.
 struct SweepPolicy : ProbePolicy {
+    /// @brief Tells whether a newer event replaces a pending one.
+    /// @param older The pending event.
+    /// @param newer The new event.
+    /// @return `true` for progress of one subject, or when the newer one is about subject zero.
     [[nodiscard]] static bool replaces(const Probe& older, const Probe& newer) noexcept
     {
         return older.kind == Probe::Kind::progress && newer.kind == Probe::Kind::progress && (newer.subject == 0 || older.subject == newer.subject);
@@ -851,33 +932,64 @@ TEST_CASE("A cancel that races the end leaves one outcome: the receiver hears th
 
 namespace {
 
-// An event whose move can fail.
+/// @brief An event whose move can fail.
 struct Flaky {
+    /// @brief Makes an event of no subject.
     Flaky() = default;
+
+    /// @brief Makes an event of a subject.
+    /// @param who The subject.
     explicit Flaky(int who) : subject(who) {}
+
     Flaky(const Flaky&) = default;
     Flaky& operator=(const Flaky&) = default;
+
+    /// @brief Takes the content of another event, or throws when a case says so.
+    /// @param other The event.
+    /// @exception std::bad_alloc The case asked for a failure.
     Flaky(Flaky&& other) : sequence(other.sequence), subject(other.subject)
     {
         if (explode) { throw std::bad_alloc(); }
     }
     Flaky& operator=(Flaky&&) = default;
 
+    /// @brief The number the queue gave the event.
     std::uint64_t sequence = 0;
+    /// @brief What the event is about.
     int subject = 0;
+    /// @brief Whether a move throws.
     static inline bool explode = false;
 };
 
+/// @brief The rules of the queue of flaky events.
 struct FlakyPolicy {
+    /// @brief Tells whether a newer event replaces a pending one.
+    /// @param older The pending event.
+    /// @param newer The new event.
+    /// @return `true` for two events of one subject.
     [[nodiscard]] static bool replaces(const Flaky& older, const Flaky& newer) noexcept { return older.subject == newer.subject; }
+
+    /// @brief Writes the number of an event into it.
+    /// @param event The event.
+    /// @param number The number.
     static void stamp(Flaky& event, std::uint64_t number) noexcept { event.sequence = number; }
+
+    /// @brief Makes the marker of the events lost.
+    /// @param number The number of the event.
+    /// @return The event.
     [[nodiscard]] static Flaky missed(std::uint64_t, std::uint64_t number)
     {
         Flaky marker(-1);
         marker.sequence = number;
         return marker;
     }
+    /// @brief Makes the event that ends the subscription.
+    /// @param number The number of the event.
+    /// @return The event.
     [[nodiscard]] static Flaky ended(std::uint64_t number) { return missed(0, number); }
+
+    /// @brief Reads the count a marker holds; a flaky marker holds none.
+    /// @return Nothing.
     [[nodiscard]] static std::optional<std::uint64_t> missed_count(const Flaky&) noexcept { return std::nullopt; }
 };
 
@@ -936,9 +1048,11 @@ TEST_CASE("An end that cannot be queued leaves the queue as it was, not ended an
 
 namespace {
 
-// Keeps the numbers of the flaky events it hears.
+/// @brief Keeps the numbers of the flaky events it hears.
 class FlakyReceiver final {
 public:
+    /// @brief Takes an event.
+    /// @param event The event.
     void deliver(const Flaky& event) noexcept
     {
         const std::scoped_lock lock(mutex_);
@@ -946,12 +1060,17 @@ public:
         changed_.notify_all();
     }
 
+    /// @brief Waits until some events were heard.
+    /// @param count The number of events.
+    /// @return `true` if that many came within ten seconds; otherwise, `false`.
     bool wait_for_count(std::size_t count)
     {
         std::unique_lock lock(mutex_);
         return changed_.wait_for(lock, 10s, [&] { return numbers_.size() >= count; });
     }
 
+    /// @brief Gets the numbers heard.
+    /// @return The numbers, in order.
     [[nodiscard]] std::vector<std::uint64_t> numbers() const
     {
         const std::scoped_lock lock(mutex_);
@@ -959,8 +1078,11 @@ public:
     }
 
 private:
+    /// @brief Guards the numbers.
     mutable std::mutex mutex_;
+    /// @brief Signalled when an event is heard.
     std::condition_variable changed_;
+    /// @brief The numbers heard.
     std::vector<std::uint64_t> numbers_;
 };
 

@@ -16,7 +16,7 @@ namespace {
 /// @brief Tells whether the bytes begin with a signature.
 /// @param bytes The image.
 /// @param signature The first bytes of a format.
-/// @return True when they do.
+/// @return `true` when they do; otherwise `false`.
 bool begins(std::span<const std::byte> bytes, std::span<const std::uint8_t> signature)
 {
     return bytes.size() >= signature.size() && std::equal(signature.begin(), signature.end(), bytes.begin(), [](std::uint8_t left, std::byte right) { return left == std::to_integer<std::uint8_t>(right); });
@@ -24,6 +24,10 @@ bool begins(std::span<const std::byte> bytes, std::span<const std::uint8_t> sign
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     using qvn::application::LogoError;

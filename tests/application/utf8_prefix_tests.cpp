@@ -10,8 +10,11 @@ using qvn::application::Utf8Prefix;
 
 namespace {
 
+/// @brief A character of two bytes: the letter e with an acute accent.
 constexpr std::string_view two_bytes = "\xC3\xA9";
+/// @brief A character of three bytes: the euro sign.
 constexpr std::string_view three_bytes = "\xE2\x82\xAC";
+/// @brief A character of four bytes: a grinning face.
 constexpr std::string_view four_bytes = "\xF0\x9F\x98\x80";
 
 } // namespace

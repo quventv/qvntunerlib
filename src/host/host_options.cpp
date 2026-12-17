@@ -18,19 +18,25 @@ namespace qvn::host {
 
 namespace {
 
+/// @brief The most characters of a name of a backend or of the device.
 constexpr std::size_t longest_name = 64;
+/// @brief The nominal carrier that names a recording.
 constexpr std::string_view emulated_carrier = "474000000";
-// The plan a host scans when it names none.
+/// @brief The plan a host scans when it names none.
 constexpr std::string_view default_plan = "europe";
+/// @brief The most seconds each carrier is listened to for its guide.
 constexpr std::uint16_t longest_guide_listen = 600;
-/// @brief The parts of an IPv4 address, and the most digits of one.
+/// @brief The parts of an IPv4 address.
 constexpr int ipv4_parts = 4;
+/// @brief The most digits of a part of an IPv4 address.
 constexpr std::size_t longest_ipv4_part = 3;
-/// @brief The hexadecimal digits of a device identifier, and the one the discovery asks every device with.
+/// @brief The hexadecimal digits of a device identifier.
 constexpr std::size_t device_id_digits = 8;
+/// @brief The identifier the discovery asks every device with.
 constexpr std::uint32_t discovery_wildcard = 0xFFFFFFFF;
-/// @brief The printable ASCII range of a name.
+/// @brief The first printable ASCII character.
 constexpr char first_printable = 0x20;
+/// @brief The first ASCII character after the printable ones.
 constexpr char delete_character = 0x7F;
 
 /// @brief Parses an entire unsigned integer.
@@ -84,8 +90,11 @@ enum class BackendChoice {
 
 /// @brief Holds what the arguments read so far have set.
 struct Draft {
+    /// @brief The options read so far.
     HostOptions& options;
+    /// @brief Whether a backend was named.
     BackendChoice& backend_choice;
+    /// @brief The carriers named so far.
     std::vector<std::string>& carrier_specs;
 };
 
@@ -97,19 +106,27 @@ using ValueReader = std::expected<void, ValueRefusal> (*)(Draft& draft, std::str
 
 /// @brief Pairs an option that takes a value with what reads it.
 struct ValueOption {
+    /// @brief The option, with its dashes.
     std::string_view name;
+    /// @brief Reads its value.
     ValueReader read;
 };
 
 /// @brief Pairs a switch with the flag it sets and the state it sets it to.
 struct Switch {
+    /// @brief The switch, with its dashes.
     std::string_view name;
+    /// @brief The flag it sets.
     bool HostOptions::* flag;
+    /// @brief The state it sets the flag to.
     bool state;
 };
 
 /// @brief Takes a text that only has to be present.
 /// @tparam Field The option the text is kept in.
+/// @param draft The draft.
+/// @param value The value.
+/// @return Nothing, or the refusal of an empty text.
 template <std::string HostOptions::* Field>
 [[nodiscard]] std::expected<void, ValueRefusal> read_text(Draft& draft, std::string_view value)
 {
@@ -121,6 +138,9 @@ template <std::string HostOptions::* Field>
 /// @brief Takes a port.
 /// @tparam Field The option the port is kept in.
 /// @tparam AdmitsZero Whether zero, which asks the system for a port, is a value here.
+/// @param draft The draft.
+/// @param value The value.
+/// @return Nothing, or the refusal of a value that is no port.
 template <std::uint16_t HostOptions::* Field, bool AdmitsZero>
 [[nodiscard]] std::expected<void, ValueRefusal> read_port(Draft& draft, std::string_view value)
 {
@@ -130,6 +150,7 @@ template <std::uint16_t HostOptions::* Field, bool AdmitsZero>
     return {};
 }
 
+/// @brief The options that take a value.
 constexpr std::array value_options{
     ValueOption{"--carrier", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
         if (const auto parsed = application::CarrierGrammar::parse(value); !parsed) {
@@ -197,6 +218,7 @@ constexpr std::array value_options{
     ValueOption{"--satip-description-port", read_port<&HostOptions::satip_description_port, false>},
 };
 
+/// @brief The switches.
 constexpr std::array switches{
     Switch{"--discovery", &HostOptions::discovery, true}, Switch{"--no-discovery", &HostOptions::discovery, false},
     Switch{"--verbose", &HostOptions::verbose, true}, Switch{"--no-verbose", &HostOptions::verbose, false},
@@ -204,12 +226,22 @@ constexpr std::array switches{
     Switch{"--rescan", &HostOptions::rescan, true}, Switch{"--no-rescan", &HostOptions::rescan, false},
 };
 
+/// @brief Tells whether a word is an option of the host.
+/// @param value The word.
+/// @return `true` for an option or a switch or `--config`; otherwise, `false`.
 [[nodiscard]] bool known_option(std::string_view value)
 {
     return std::ranges::contains(value_options, value, &ValueOption::name)
         || std::ranges::contains(switches, value, &Switch::name) || value == "--config";
 }
 
+/// @brief Applies arguments to options.
+/// @param options The options.
+/// @param backend_choice Whether a backend was named.
+/// @param carrier_specs The carriers named.
+/// @param arguments The arguments.
+/// @param literal_values Whether a value that looks like an option is a value.
+/// @return Nothing, or the refusal naming the option.
 [[nodiscard]] std::expected<void, std::string> apply(HostOptions& options, BackendChoice& backend_choice,
     std::vector<std::string>& carrier_specs, std::span<const std::string_view> arguments, bool literal_values = false)
 {
@@ -232,14 +264,16 @@ constexpr std::array switches{
                                                          : std::string(option) + ": " + std::string(taken.error()));
         }
     }
-
     return {};
 }
 
 /// @brief Holds what the arguments and the configuration said before it is checked as a whole.
 struct Collected {
+    /// @brief The options.
     HostOptions options;
+    /// @brief Whether a backend was named.
     BackendChoice backend_choice = BackendChoice::unnamed;
+    /// @brief The carriers named.
     std::vector<std::string> carrier_specs;
 };
 
@@ -268,6 +302,8 @@ struct Collected {
 }
 
 /// @brief Settles the quirks laid over the probe: the table `--device-quirks` names, or none.
+/// @param options The options.
+/// @param quirk_table The text of the file, or nothing.
 /// @return Nothing, or the refusal of the file or of the table.
 [[nodiscard]] std::expected<void, std::string> settle_quirks(HostOptions& options, std::optional<std::string_view> quirk_table)
 {
@@ -279,6 +315,9 @@ struct Collected {
 }
 
 /// @brief Settles `--emulate`, which takes the place of the carriers and of the backend.
+/// @param options The options.
+/// @param carrier_specs The carriers named.
+/// @param backend_choice Whether a backend was named.
 /// @return Nothing, or the refusal when it is asked beside a carrier or a named backend.
 [[nodiscard]] std::expected<void, std::string> settle_emulation(HostOptions& options, std::vector<std::string>& carrier_specs, BackendChoice backend_choice)
 {
@@ -294,6 +333,9 @@ struct Collected {
 }
 
 /// @brief Reads the plan table and chooses the carriers the host scans: the plan named, or the carriers listed.
+/// @param options The options.
+/// @param carrier_specs The carriers named.
+/// @param plan_table The text of the file, or nothing.
 /// @return Nothing, or the refusal of the table, the plan or the carriers.
 [[nodiscard]] std::expected<void, std::string> choose_carriers(HostOptions& options, const std::vector<std::string>& carrier_specs,
     std::optional<std::string_view> plan_table)
@@ -315,6 +357,7 @@ struct Collected {
 }
 
 /// @brief Settles the ports: a child host takes free ones on loopback, any other must name distinct ones.
+/// @param options The options.
 /// @return Nothing, or the refusal naming the port.
 [[nodiscard]] std::expected<void, std::string> settle_ports(HostOptions& options)
 {
@@ -339,6 +382,11 @@ struct Collected {
     return {};
 }
 
+/// @brief Checks what was collected as a whole.
+/// @param collected What the arguments and the configuration said.
+/// @param plan_table The text of the file of `--plan-file`, or nothing.
+/// @param quirk_table The text of the file of `--device-quirks`, or nothing.
+/// @return The options, or the refusal.
 [[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table,
     std::optional<std::string_view> quirk_table)
 {
@@ -351,6 +399,7 @@ struct Collected {
     return std::move(options);
 }
 
+/// @brief The most bytes of a configuration.
 constexpr std::size_t maximum_configuration_bytes = 65536;
 
 /// @brief Reads a file of the host up to a limit.
@@ -377,6 +426,9 @@ constexpr std::size_t maximum_configuration_bytes = 65536;
     return contents;
 }
 
+/// @brief Cuts the blanks off both ends of a text.
+/// @param value The text.
+/// @return The text without them.
 [[nodiscard]] std::string_view trim(std::string_view value)
 {
     const auto first = value.find_first_not_of(" \t\r");
@@ -386,11 +438,10 @@ constexpr std::size_t maximum_configuration_bytes = 65536;
     return value.substr(first, value.find_last_not_of(" \t\r") - first + 1);
 }
 
-} // namespace
-
-namespace {
-
 /// @brief Applies one line of the configuration as the option it stands for.
+/// @param options The options.
+/// @param backend_choice Whether a backend was named.
+/// @param carrier_specs The carriers named.
 /// @param key The key of the line.
 /// @param value The value of the line.
 /// @return Nothing, or the refusal, which the caller prefixes with the line.
@@ -413,6 +464,10 @@ namespace {
 }
 
 /// @brief Reads the configuration text, one `key=value` line at a time.
+/// @param configuration The text.
+/// @param options The options.
+/// @param backend_choice Whether a backend was named.
+/// @param carrier_specs The carriers named.
 /// @return Nothing, or the refusal naming the line.
 [[nodiscard]] std::expected<void, std::string> read_configuration(std::string_view configuration, HostOptions& options, BackendChoice& backend_choice,
     std::vector<std::string>& carrier_specs)
@@ -437,6 +492,10 @@ namespace {
 
 /// @brief Applies the arguments over what the configuration said.
 /// @details They are validated alone first; carriers or an emulation among them take the place of the ones the file named.
+/// @param arguments The arguments.
+/// @param options The options.
+/// @param backend_choice Whether a backend was named.
+/// @param carrier_specs The carriers named.
 /// @return Nothing, or the refusal.
 [[nodiscard]] std::expected<void, std::string> override_with_arguments(std::span<const std::string_view> arguments, HostOptions& options,
     BackendChoice& backend_choice, std::vector<std::string>& carrier_specs)
@@ -469,6 +528,7 @@ namespace {
     }
     return collected;
 }
+
 } // namespace
 
 std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments) const

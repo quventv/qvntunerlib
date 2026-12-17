@@ -38,9 +38,15 @@ public:
     }
 
 private:
-    // Folds the ASCII letters only.
+    /// @brief Folds the ASCII letters to lowercase and leaves every other byte.
+    /// @param each The character.
+    /// @return The character folded.
     [[nodiscard]] static constexpr char folded(char each) noexcept { return each >= 'A' && each <= 'Z' ? static_cast<char>(each - 'A' + 'a') : each; }
 
+    /// @brief Compares two texts without regard to the case of ASCII letters.
+    /// @param left The first text.
+    /// @param right The second text.
+    /// @return True when both hold the same characters once folded.
     [[nodiscard]] static bool same_text(std::string_view left, std::string_view right) noexcept
     {
         return std::ranges::equal(left, right, [](char a, char b) { return folded(a) == folded(b); });

@@ -1,9 +1,10 @@
-#include <catch2/catch_test_macros.hpp>
+#include <compare>
 
-#include "refusal.hpp"
+#include <catch2/catch_test_macros.hpp>
 
 #include "domain/lcn.hpp"
 #include "domain/service_id.hpp"
+#include "refusal.hpp"
 
 using qvn::domain::Lcn;
 using qvn::domain::ServiceId;
@@ -33,6 +34,7 @@ TEST_CASE("Service identifiers compare by their sixteen bits", "[domain][service
     CHECK(ServiceId(0x0001) < ServiceId(0xFFFF));
     CHECK(ServiceId(711) == ServiceId(711));
 }
+
 TEST_CASE("Channel numbers compare equal, unequal and in three ways", "[domain][lcn]")
 {
     const auto low = Lcn::from(7).value();

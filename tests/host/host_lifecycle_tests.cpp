@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cstdint>
 #include <sstream>
 
 #include <catch2/catch_test_macros.hpp>

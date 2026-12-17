@@ -26,6 +26,7 @@ void TeletextSubtitleExtractor::page(const TeletextPage& page)
     }
     shown_ = Shown{stamp, std::move(lines)};
 }
+
 void TeletextSubtitleExtractor::flush()
 {
     end(std::nullopt);
@@ -83,4 +84,5 @@ void TeletextSubtitleExtractor::end(std::optional<Pts> at)
     ++stats_.cues;
     sink_.cue(TeletextCue{done.start.ticks(), length.ticks, std::move(done.lines)});
 }
+
 } // namespace qvn::application::teletext

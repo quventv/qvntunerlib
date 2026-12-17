@@ -13,8 +13,12 @@ namespace qvn::cabi {
 
 namespace {
 
+/// @brief The highest port number.
 constexpr std::uint32_t most_port = 65535;
 
+/// @brief Tells whether a number a caller gave can be a port.
+/// @param value The number.
+/// @return True when it is at most 65535.
 [[nodiscard]] bool is_port(std::uint32_t value) noexcept
 {
     return value <= most_port;

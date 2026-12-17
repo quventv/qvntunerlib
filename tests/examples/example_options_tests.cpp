@@ -1,4 +1,6 @@
 #include <chrono>
+#include <cstddef>
+#include <expected>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -13,6 +15,8 @@ namespace {
 /// @brief Holds the text of a command line and the pointers `main` would receive.
 class CommandLine {
 public:
+    /// @brief Makes a command line of the program name and some words.
+    /// @param words The words after the program name.
     CommandLine(std::initializer_list<std::string_view> words)
     {
         words_.emplace_back("qvntuner-example");
@@ -20,15 +24,23 @@ public:
         for (auto& word : words_) { pointers_.push_back(word.data()); }
     }
 
+    /// @brief Counts the words, the program name included.
+    /// @return The count `main` would receive.
     [[nodiscard]] int count() const noexcept { return static_cast<int>(pointers_.size()); }
+    /// @brief Gets the pointers to the words.
+    /// @return The array `main` would receive.
     [[nodiscard]] char** values() noexcept { return pointers_.data(); }
 
 private:
+    /// @brief The text of the words.
     std::vector<std::string> words_;
+    /// @brief The pointers to the words.
     std::vector<char*> pointers_;
 };
 
 /// @brief Reads a command line and gives what the example would read.
+/// @param words The words after the program name.
+/// @return The arguments, or the refusal.
 std::expected<ExampleArguments, std::string> read(std::initializer_list<std::string_view> words)
 {
     CommandLine line(words);

@@ -15,10 +15,15 @@ public:
     /// @brief Counts one request in a seat; the seat is given back when the object is destroyed.
     class Seat final {
     public:
+        /// @brief Takes the seat of another object, which no longer holds one.
+        /// @param other The seat to take.
         Seat(Seat&& other) noexcept : limit_(std::exchange(other.limit_, nullptr)) {}
+
         Seat(const Seat&) = delete;
         Seat& operator=(const Seat&) = delete;
         Seat& operator=(Seat&&) = delete;
+
+        /// @brief Gives the seat back.
         ~Seat()
         {
             if (limit_ != nullptr) { limit_->taken_.fetch_sub(1); }
@@ -26,8 +31,12 @@ public:
 
     private:
         friend class SeatLimit;
+
+        /// @brief Holds a seat of a limit.
+        /// @param limit The limit, whose count was already raised.
         explicit Seat(SeatLimit& limit) noexcept : limit_(&limit) {}
 
+        /// @brief The limit the seat is given back to; null once the seat was moved.
         SeatLimit* limit_;
     };
 
@@ -54,7 +63,9 @@ public:
     [[nodiscard]] std::size_t taken() const noexcept { return taken_.load(); }
 
 private:
+    /// @brief How many seats there are.
     std::size_t seats_;
+    /// @brief How many are taken.
     std::atomic<std::size_t> taken_{0};
 };
 

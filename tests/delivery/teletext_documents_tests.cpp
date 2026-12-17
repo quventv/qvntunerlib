@@ -1,9 +1,14 @@
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
-#include "delivery/teletext_documents.hpp"
 #include "../application/teletext_page_builder.hpp"
+#include "delivery/teletext_documents.hpp"
 
 using namespace qvn;
 using application::teletext::CellSize;
@@ -15,8 +20,12 @@ using Json = nlohmann::json;
 
 namespace {
 
+/// @brief The writer under test.
 const delivery::TeletextDocuments documents;
 
+/// @brief Makes the page 123 of the magazine 1 with the national option 3.
+/// @param pts The time stamp, or none.
+/// @return The page.
 TeletextPage page_with(std::optional<std::uint64_t> pts = std::nullopt)
 {
     return TeletextPage(testing::TeletextPageBuilder().plain_header(1, 0x23, 3), pts);

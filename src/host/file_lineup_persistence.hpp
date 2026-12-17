@@ -51,13 +51,23 @@ public:
     [[nodiscard]] std::expected<std::uint64_t, application::ScanGenerationError> begin_scan(std::span<const application::Channel> channels) noexcept override;
 
 private:
+    /// @brief Writes a snapshot, after the same checks a read makes.
+    /// @param channels The channels.
+    /// @param generation The generation of the scan that made them.
+    /// @return Success, or why the snapshot was not written.
     [[nodiscard]] std::expected<void, SnapshotWriteFailure> persist(std::span<const application::Channel> channels, std::uint64_t generation) noexcept;
 
+    /// @brief The file of the snapshot.
     std::filesystem::path path_;
+    /// @brief Receives the lines of the store.
     SnapshotLog log_;
+    /// @brief Writes the snapshot, or empty for the atomic file.
     SnapshotWriter writer_;
+    /// @brief What a snapshot may hold.
     LineupSnapshotLimits limits_;
+    /// @brief Serializes reading and writing.
     mutable std::mutex mutex_;
+    /// @brief The generation of the last scan begun.
     std::atomic<std::uint64_t> generation_{0};
 };
 

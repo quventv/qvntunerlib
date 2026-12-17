@@ -63,17 +63,34 @@ public:
     void close() noexcept;
 
 private:
+    /// @brief Makes sure the carry holds bytes, filling it when it was all given out.
+    /// @param wait The longest wait.
+    /// @return Nothing, or why the stream ended.
     [[nodiscard]] std::expected<void, application::StreamEnd> make_ready(std::chrono::milliseconds wait);
+
+    /// @brief Fills the carry from the stream.
+    /// @param wait The longest wait.
+    /// @return Nothing, or `StreamEnd::source_ended` once the read threw.
     [[nodiscard]] std::expected<void, application::StreamEnd> fill(std::chrono::milliseconds wait);
+
+    /// @brief Marks the stream closed and releases the inner stream, which gives the tuner back.
     void drop_inner() noexcept;
 
+    /// @brief Whether the stream was closed.
     std::atomic<bool> closed_{false};
+    /// @brief Serializes the reads.
     std::mutex read_mutex_;
+    /// @brief Guards the inner stream.
     mutable std::mutex inner_mutex_;
+    /// @brief The stream; empty once closed.
     std::unique_ptr<application::ChannelStream> inner_;
+    /// @brief Receives the cause of a read that threw.
     std::shared_ptr<application::Diagnostics> diagnostics_;
+    /// @brief The bytes read from the stream and not given out.
     std::vector<std::uint8_t> carry_;
+    /// @brief How many bytes of the carry were given out.
     std::size_t carried_ = 0;
+    /// @brief The bytes copied to the buffers of callers.
     std::atomic<std::uint64_t> copied_{0};
 };
 
@@ -92,7 +109,9 @@ public:
     void close_all() noexcept;
 
 private:
+    /// @brief Guards the streams.
     std::mutex mutex_;
+    /// @brief The streams held, weakly.
     std::vector<std::weak_ptr<OpenStream>> streams_;
 };
 

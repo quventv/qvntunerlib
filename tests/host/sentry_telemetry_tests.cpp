@@ -1,22 +1,32 @@
-#include <chrono>
+#include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
-#include <vector>
+#include <string_view>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/logger.h>
 
-#include "scratch_path.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/sentry_telemetry.hpp"
+#include "scratch_path.hpp"
 
 namespace {
+
+/// @brief What the transport of the test was given.
 struct CapturedEnvelopes {
+    /// @brief Guards the bytes.
     std::mutex mutex;
+    /// @brief The serialized envelopes.
     std::string bytes;
 };
+
+/// @brief Keeps an envelope the way a transport would send it.
+/// @param envelope The envelope; this function frees it.
+/// @param context The `CapturedEnvelopes` to append to.
 void capture(sentry_envelope_t* envelope, void* context)
 {
     auto& captured = *static_cast<CapturedEnvelopes*>(context);
@@ -29,7 +39,8 @@ void capture(sentry_envelope_t* envelope, void* context)
     }
     sentry_envelope_free(envelope);
 }
-}
+
+} // namespace
 
 TEST_CASE("Without an explicit DSN no telemetry session is initialized", "[host][sentry]")
 {

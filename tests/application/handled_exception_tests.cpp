@@ -12,6 +12,10 @@ using qvn::application::HandledException;
 
 namespace {
 
+/// @brief Throws a value and reads the text of the exception handled.
+/// @tparam Thrown The type of the value.
+/// @param thrown The value.
+/// @return The text.
 template <typename Thrown>
 std::string text_of(const Thrown& thrown)
 {

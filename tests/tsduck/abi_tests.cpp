@@ -1,23 +1,28 @@
-#include "adapters/tsduck/tsduck_c.h"
-#include "adapters/native_signal_wire.hpp"
-#include "../support/eventually.hpp"
-#include "../support/scratch_path.hpp"
-#include "../support/section_crc.hpp"
-#include "emulation_file.hpp"
-#include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <future>
 #include <functional>
+#include <future>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <vector>
 #include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/eventually.hpp"
+#include "../support/scratch_path.hpp"
+#include "../support/section_crc.hpp"
+#include "adapters/native_signal_wire.hpp"
+#include "adapters/tsduck/tsduck_c.h"
+#include "emulation_file.hpp"
 
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
@@ -64,17 +69,101 @@ TEST_CASE("Packets that hold no service read as no signal, and an impossible req
 
 namespace {
 
+/// @brief Makes a packet that holds a section, with its length and checksum.
+/// @param pid The packet identifier.
+/// @param section The section without its length and checksum.
+/// @param continuity The continuity counter.
+/// @return The packet.
+std::array<uint8_t, 188> raw_section(uint16_t pid, std::vector<uint8_t> section, uint8_t continuity = 0)
+{
+    const auto length = section.size() + 1;
+    section[1] = static_cast<uint8_t>((section[0] == 0 ? 0xB0 : 0xF0) | (length >> 8));
+    section[2] = static_cast<uint8_t>(length);
+    const auto crc = qvn::testing::SectionCrc().of(section);
+    for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<uint8_t>(crc >> (24 - at * 8))); }
+    std::array<uint8_t, 188> result{};
+    result.fill(0xFF);
+    result[0] = 0x47;
+    result[1] = static_cast<uint8_t>(0x40 | (pid >> 8));
+    result[2] = static_cast<uint8_t>(pid);
+    result[3] = static_cast<uint8_t>(0x10 | continuity);
+    result[4] = 0;
+    std::copy(section.begin(), section.end(), result.begin() + 5);
+    return result;
+}
+
+/// @brief Makes the packet of a service description that names a service.
+/// @param name The bytes of the name.
+/// @return The packet.
+std::array<uint8_t, 188> described_service(std::vector<uint8_t> name)
+{
+    const auto size = static_cast<uint8_t>(name.size());
+    std::vector<uint8_t> section{0x42, 0, 0, 0, 0xCB, 0xC1, 0, 0,
+        0x21, 0x7C, 0xFF, 0x06, 0x0F, 0xFF, 0x80, static_cast<uint8_t>(6 + size),
+        0x48, static_cast<uint8_t>(4 + size), 1, 1, 'P', size};
+    section.insert(section.end(), name.begin(), name.end());
+    return raw_section(0x11, std::move(section));
+}
+
 /// @brief Makes the packet of an event that carries a title and the running status the broadcaster states, which is `running` unless told.
-std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity, uint8_t running_status = 4);
+/// @param service The service identifier.
+/// @param title The bytes of the title.
+/// @param continuity The continuity counter.
+/// @param running_status The running status.
+/// @return The packet.
+std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity, uint8_t running_status = 4)
+{
+    const auto size = static_cast<uint8_t>(title.size());
+    std::vector<uint8_t> section{0x4E, 0, 0, static_cast<uint8_t>(service >> 8), static_cast<uint8_t>(service),
+        0xC1, 0, 0, 0, 0xCB, 0x21, 0x7C, 0, 0x4E, 0x12, 0x34, 0x9E, 0x8B,
+        0x01, 0x02, 0x03, 0x01, 0, 0, static_cast<uint8_t>(running_status << 5), static_cast<uint8_t>(7 + size),
+        0x4D, static_cast<uint8_t>(5 + size), 'i', 't', 'a', size};
+    section.insert(section.end(), title.begin(), title.end());
+    section.push_back(0);
+    return raw_section(0x12, std::move(section), continuity);
+}
+
+/// @brief Tells a receiver which registration its context belongs to, so a torn replacement shows.
+struct Registration {
+    /// @brief The registration.
+    unsigned kind;
+    /// @brief Counts the calls whose context was of another registration.
+    std::atomic<unsigned>* mismatches;
+    /// @brief Counts the calls.
+    std::atomic<unsigned>* calls;
+};
+
+/// @brief Counts a call and checks that its context belongs to the registration it came for.
+/// @param kind The registration the call came for.
+/// @param raw The context.
+void QVN_TD_CALL count_for(unsigned kind, void* raw) noexcept
+{
+    auto& registration = *static_cast<Registration*>(raw);
+    if (registration.kind != kind) { ++*registration.mismatches; }
+    ++*registration.calls;
+}
 
 } // namespace
 
 TEST_CASE("The DLL sends raw UTC events and borrowed UTF-8 through the decoder callback", "[tsduck][abi]")
 {
+    /// @brief The last event the decoder sent.
     struct Event {
-        uint16_t network{}, transport{}, service{}, id{};
-        int64_t starts{}, lasts{};
+        /// @brief The network.
+        uint16_t network{};
+        /// @brief The transport stream.
+        uint16_t transport{};
+        /// @brief The service.
+        uint16_t service{};
+        /// @brief The event identifier.
+        uint16_t id{};
+        /// @brief The start, in seconds.
+        int64_t starts{};
+        /// @brief The length, in seconds.
+        int64_t lasts{};
+        /// @brief The title.
         std::string title;
+        /// @brief How many events were sent.
         int calls{};
     } received;
     auto* reader = qvn_td_event_reader_create(&received, [](void* raw, const qvn_td_event* event) noexcept {
@@ -178,11 +267,17 @@ TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[
     const std::string source(utf8.begin(), utf8.end());
     const qvn_td_carrier carrier{474000000, 8000000, 0, QVN_TD_TERRESTRIAL, -1, 0, 0};
     for (const bool destroy : {false, true}) {
+        /// @brief Holds the first callback until the case lets it go.
         struct Gate {
+            /// @brief Set when the callback is entered.
             std::promise<void> entered;
+            /// @brief Releases the callback.
             std::shared_future<void> release;
+            /// @brief How many ends were told.
             std::atomic<int> ended{0};
+            /// @brief Whether the next callback is the first.
             std::atomic<bool> first{true};
+            /// @brief Whether the wait for the release timed out.
             std::atomic<bool> timed_out{false};
         };
         std::promise<void> release;
@@ -214,50 +309,6 @@ TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[
         if (!destroy) { qvn_td_stream_destroy(stream); }
     }
 }
-
-namespace {
-
-std::array<uint8_t, 188> raw_section(uint16_t pid, std::vector<uint8_t> section, uint8_t continuity = 0)
-{
-    const auto length = section.size() + 1;
-    section[1] = static_cast<uint8_t>((section[0] == 0 ? 0xB0 : 0xF0) | (length >> 8));
-    section[2] = static_cast<uint8_t>(length);
-    const auto crc = qvn::testing::SectionCrc().of(section);
-    for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<uint8_t>(crc >> (24 - at * 8))); }
-    std::array<uint8_t, 188> result{};
-    result.fill(0xFF);
-    result[0] = 0x47;
-    result[1] = static_cast<uint8_t>(0x40 | (pid >> 8));
-    result[2] = static_cast<uint8_t>(pid);
-    result[3] = static_cast<uint8_t>(0x10 | continuity);
-    result[4] = 0;
-    std::copy(section.begin(), section.end(), result.begin() + 5);
-    return result;
-}
-
-std::array<uint8_t, 188> described_service(std::vector<uint8_t> name)
-{
-    const auto size = static_cast<uint8_t>(name.size());
-    std::vector<uint8_t> section{0x42, 0, 0, 0, 0xCB, 0xC1, 0, 0,
-        0x21, 0x7C, 0xFF, 0x06, 0x0F, 0xFF, 0x80, static_cast<uint8_t>(6 + size),
-        0x48, static_cast<uint8_t>(4 + size), 1, 1, 'P', size};
-    section.insert(section.end(), name.begin(), name.end());
-    return raw_section(0x11, std::move(section));
-}
-
-std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity, uint8_t running_status)
-{
-    const auto size = static_cast<uint8_t>(title.size());
-    std::vector<uint8_t> section{0x4E, 0, 0, static_cast<uint8_t>(service >> 8), static_cast<uint8_t>(service),
-        0xC1, 0, 0, 0, 0xCB, 0x21, 0x7C, 0, 0x4E, 0x12, 0x34, 0x9E, 0x8B,
-        0x01, 0x02, 0x03, 0x01, 0, 0, static_cast<uint8_t>(running_status << 5), static_cast<uint8_t>(7 + size),
-        0x4D, static_cast<uint8_t>(5 + size), 'i', 't', 'a', size};
-    section.insert(section.end(), title.begin(), title.end());
-    section.push_back(0);
-    return raw_section(0x12, std::move(section), continuity);
-}
-
-} // namespace
 
 TEST_CASE("Service decoding refuses corrupt and incomplete sections and preserves broadcast accents", "[tsduck][abi]")
 {
@@ -341,7 +392,15 @@ TEST_CASE("ABI v2 validates discovery handles and does not invent carrier inform
 
 TEST_CASE("Recording inventory has no USB identity and clearing a notice receiver is safe", "[tsduck][abi]")
 {
-    struct Identity { int calls = 0; int32_t vendor = 0; int32_t product = 0; } identity;
+    /// @brief What the inventory said of a device.
+    struct Identity {
+        /// @brief How many devices were listed.
+        int calls = 0;
+        /// @brief The vendor.
+        int32_t vendor = 0;
+        /// @brief The product.
+        int32_t product = 0;
+    } identity;
     CHECK(qvn_td_inventory(QVN_TD_SOURCE_RECORDING, &identity,
         [](void* context, qvn_td_text, qvn_td_text, const qvn_td_text*, uint64_t, int32_t vendor, int32_t product) noexcept {
             auto& seen = *static_cast<Identity*>(context);
@@ -403,7 +462,13 @@ TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe r
     auto* tuner = qvn_td_tuner_create({source.data(), source.size()}, 500, QVN_TD_SOURCE_DEVICE);
     REQUIRE(tuner);
     const auto destroy = [&] { qvn_td_tuner_destroy(tuner); };
-    struct Guard { std::function<void()> action; ~Guard() { action(); } } guard{destroy};
+    /// @brief Runs an action when the case ends.
+    struct Guard {
+        /// @brief The action.
+        std::function<void()> action;
+        /// @brief Runs the action.
+        ~Guard() { action(); }
+    } guard{destroy};
     const auto discard = [](void*, const qvn_td_service*) noexcept {};
     const auto capture = [](void* raw, const qvn_td_carrier* value) noexcept {
         try { static_cast<std::vector<qvn_td_carrier>*>(raw)->push_back(*value); } catch (...) {}
@@ -467,13 +532,22 @@ TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback f
     const auto utf8 = path.u8string();
     const std::string source(utf8.begin(), utf8.end());
     const qvn_td_carrier carrier{474000000, 8000000, 0, QVN_TD_TERRESTRIAL, -1, 0, 0};
+    /// @brief What the notices of the streams said.
     struct Notices {
+        /// @brief How many streams ended.
         std::atomic<int> ended{0};
+        /// @brief How many streams failed.
         std::atomic<int> failed{0};
+        /// @brief The reason of the last failure.
         std::array<char, 256> reason{};
+        /// @brief The size of the reason.
         uint64_t reason_size = 0;
     } notices;
-    struct Registration { ~Registration() { (void)qvn_td_set_notice_cb(nullptr, nullptr); } } registration;
+    /// @brief Clears the receiver of the notices when the case ends.
+    struct NoticeReset {
+        /// @brief Clears the receiver.
+        ~NoticeReset() { (void)qvn_td_set_notice_cb(nullptr, nullptr); }
+    } reset_notices;
     REQUIRE(qvn_td_set_notice_cb(&notices, [](void* context, int32_t notice) noexcept {
         auto& value = *static_cast<Notices*>(context);
         if (notice == QVN_TD_NOTICE_STREAM_ENDED) { ++value.ended; }
@@ -483,7 +557,15 @@ TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback f
         }
     }) == QVN_TD_OK);
     for (const bool fail : {false, true}) {
-        struct Gate { std::promise<void> received; std::atomic_flag sent{}; bool fail; };
+        /// @brief Tells the case that a packet arrived and makes the callback fail when asked.
+        struct Gate {
+            /// @brief Set when a packet arrived.
+            std::promise<void> received;
+            /// @brief Whether a packet was seen.
+            std::atomic_flag sent{};
+            /// @brief Whether the callback throws.
+            bool fail;
+        };
         Gate gate{std::promise<void>{}, {}, fail};
         auto received = gate.received.get_future();
         auto* stream = qvn_td_stream_create({source.data(), source.size()}, 100, QVN_TD_SOURCE_RECORDING, &gate,
@@ -516,7 +598,19 @@ TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", 
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         REQUIRE(file.good());
     }
-    struct Gate { std::promise<void> received; std::promise<void> entered; std::shared_future<void> release; std::atomic_flag sent{}; std::atomic_bool timed_out{false}; };
+    /// @brief Holds the notice callback until the case lets it go.
+    struct Gate {
+        /// @brief Set when a packet arrived.
+        std::promise<void> received;
+        /// @brief Set when the notice callback is entered.
+        std::promise<void> entered;
+        /// @brief Releases the callback.
+        std::shared_future<void> release;
+        /// @brief Whether a packet was seen.
+        std::atomic_flag sent{};
+        /// @brief Whether the wait for the release timed out.
+        std::atomic_bool timed_out{false};
+    };
     std::promise<void> release;
     Gate gate{std::promise<void>{}, std::promise<void>{}, release.get_future().share()};
     auto received = gate.received.get_future();
@@ -580,7 +674,17 @@ TEST_CASE("Clearing the notice recipient with no callback in flight returns at o
 TEST_CASE("Clearing the notice recipient waits for the callback in flight and then returns", "[tsduck][abi][stream-notice]")
 {
     using namespace std::chrono_literals;
-    struct Gate { std::promise<void> entered; std::shared_future<void> release; std::atomic_flag sent{}; std::atomic_bool timed_out{false}; };
+    /// @brief Holds the notice callback until the case lets it go.
+    struct Gate {
+        /// @brief Set when the callback is entered.
+        std::promise<void> entered;
+        /// @brief Releases the callback.
+        std::shared_future<void> release;
+        /// @brief Whether the callback was entered.
+        std::atomic_flag sent{};
+        /// @brief Whether the wait for the release timed out.
+        std::atomic_bool timed_out{false};
+    };
     std::promise<void> release;
     Gate gate{std::promise<void>{}, release.get_future().share()};
     auto entered = gate.entered.get_future();
@@ -635,13 +739,21 @@ TEST_CASE("Tuner and stream creation enforce the inclusive lock wait bounds", "[
 
 TEST_CASE("Service descriptions cross the C interface sized, borrowed and bounded", "[tsduck][abi]")
 {
+    /// @brief What the callback saw of a service.
     struct Seen {
+        /// @brief How many services were described.
         int calls{};
+        /// @brief The size of the structure.
         uint32_t size{};
+        /// @brief The flags.
         uint32_t flags{};
+        /// @brief The kind.
         uint8_t kind{};
+        /// @brief The service type.
         uint8_t service_type{};
+        /// @brief The provider.
         std::string provider;
+        /// @brief The number of components.
         uint64_t components{};
     } seen;
     const auto callback = [](void* raw, const qvn_td_service_details* details) noexcept {
@@ -735,12 +847,19 @@ TEST_CASE("An ordinal no inventory can hold is gone, and one it could hold is as
 
 TEST_CASE("Event details reach their receiver before the event and carry the long text, genres and ratings", "[tsduck][abi]")
 {
+    /// @brief What the callbacks saw of an event.
     struct Seen {
+        /// @brief The callbacks, in the order they were made.
         std::vector<std::string> order;
+        /// @brief The long text.
         std::string text;
+        /// @brief The number of genres.
         uint64_t genres = 0;
+        /// @brief The country of the first rating.
         std::string country;
+        /// @brief The age of the first rating.
         uint8_t rating = 0;
+        /// @brief The event identifier.
         uint16_t event = 0;
     } seen;
     auto* reader = qvn_td_event_reader_create(&seen, [](void* raw, const qvn_td_event* event) noexcept {
@@ -785,8 +904,11 @@ TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][a
 {
     unsigned details = 0;
     unsigned events = 0;
+    /// @brief Counts the callbacks.
     struct Counts {
+        /// @brief The count of details.
         unsigned* details;
+        /// @brief The count of events.
         unsigned* events;
     } counts{&details, &events};
     auto* reader = qvn_td_event_reader_create(&counts, [](void* raw, const qvn_td_event*) noexcept { ++*static_cast<Counts*>(raw)->events; });
@@ -845,23 +967,6 @@ TEST_CASE("The instant of a time table reaches its receiver, and a reader with n
     CHECK(qvn_td_stream_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
     qvn_td_event_reader_destroy(reader);
 }
-namespace {
-
-/// @brief Tells a receiver which registration its context belongs to, so a torn replacement shows.
-struct Registration {
-    unsigned kind;
-    std::atomic<unsigned>* mismatches;
-    std::atomic<unsigned>* calls;
-};
-
-void QVN_TD_CALL count_for(unsigned kind, void* raw) noexcept
-{
-    auto& registration = *static_cast<Registration*>(raw);
-    if (registration.kind != kind) { ++*registration.mismatches; }
-    ++*registration.calls;
-}
-
-} // namespace
 
 TEST_CASE("A receiver replaced while the reader runs is never seen half changed", "[tsduck][abi][threads]")
 {
@@ -920,9 +1025,13 @@ TEST_CASE("Destroying a started stream never calls a receiver that was already f
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         REQUIRE(file.good());
     }
+    /// @brief Holds the first time table until the case lets it go.
     struct Gate {
+        /// @brief Set when the receiver is entered.
         std::promise<void> entered;
+        /// @brief Releases the receiver.
         std::shared_future<void> released;
+        /// @brief How many times the receiver was called.
         std::atomic<unsigned> calls{0};
     };
     std::promise<void> release;

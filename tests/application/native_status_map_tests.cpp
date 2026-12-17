@@ -1,20 +1,34 @@
-#include "adapters/native_status_map.hpp"
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <utility>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/present.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
+#include "adapters/native_status_map.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/tsduck/untabled_scan.hpp"
 
-#include <array>
-#include <cstdint>
-#include <utility>
-#include <catch2/catch_test_macros.hpp>
-#include "../support/present.hpp"
-
 namespace {
+
+/// @brief The codes of a native interface.
 enum Wire : std::int32_t { first = 1, second = 2 };
+
+/// @brief The values the codes are read as.
 enum class Result { one, two, failure };
+
+/// @brief Maps a code to a value.
 constexpr std::array mapping{std::pair{first, Result::one}, std::pair{second, Result::two}};
+
+/// @brief Maps a value to a code.
 constexpr std::array reverse{std::pair{Result::one, first}, std::pair{Result::two, second}};
+
+/// @brief Names a pair of types a table can map.
+/// @tparam Key The type that is looked up.
+/// @tparam Value The type that is found.
 template<typename Key, typename Value>
 concept Mappable = requires(std::array<std::pair<Key, Value>, 1> table, Key key, Value fallback) {
     qvn::adapters::map_status(table, key, fallback, [](Key) {});
@@ -31,7 +45,8 @@ static_assert(!Mappable<Wire, Wire>);
 static_assert(!Mappable<int, int>);
 static_assert(qvn::adapters::map_status(mapping, second, Result::failure, [](Wire) {}) == Result::two);
 static_assert(qvn::adapters::map_status(reverse, Result::one, first, [](Result) {}) == first);
-}
+
+} // namespace
 
 TEST_CASE("Unknown native status reports exactly once and retains the fallback", "[adapters][status]")
 {

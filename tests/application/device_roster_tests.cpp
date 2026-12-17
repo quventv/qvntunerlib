@@ -20,6 +20,11 @@ using namespace qvn::application;
 
 namespace {
 
+/// @brief Makes a device.
+/// @param name The name.
+/// @param detail The detail.
+/// @param vendor The vendor identifier, or none.
+/// @return The device.
 TunerDevice device(std::string name, std::string detail = {}, std::optional<std::uint16_t> vendor = std::nullopt)
 {
     TunerDevice made{std::move(name), std::move(detail), {}};
@@ -27,6 +32,9 @@ TunerDevice device(std::string name, std::string detail = {}, std::optional<std:
     return made;
 }
 
+/// @brief Makes devices of the names given.
+/// @param names The names.
+/// @return The devices.
 std::vector<TunerDevice> named(std::initializer_list<std::string> names)
 {
     std::vector<TunerDevice> listed;
@@ -34,6 +42,9 @@ std::vector<TunerDevice> named(std::initializer_list<std::string> names)
     return listed;
 }
 
+/// @brief Writes the entries of a roster as their names, each followed by `+` when present and `-` when gone.
+/// @param entries The entries.
+/// @return The names.
 std::vector<std::string> names_of(const std::vector<DeviceRoster::Entry>& entries)
 {
     std::vector<std::string> names;

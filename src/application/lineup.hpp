@@ -57,7 +57,11 @@ public:
     [[nodiscard]] std::optional<Channel> channel_of(const domain::ServiceIdentity& identity) const;
 
 private:
+    /// @brief Keeps the valid channels, ordered by number, and takes them as the line-up when the origin allows it.
+    /// @param channels The channels.
+    /// @param origin Where they come from.
     void replace_with_origin(std::vector<Channel> channels, LineupOrigin origin);
+
     mutable std::mutex mutex_;
     std::vector<Channel> channels_;
     LineupOrigin origin_ = LineupOrigin::empty;

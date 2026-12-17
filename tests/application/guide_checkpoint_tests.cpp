@@ -15,8 +15,15 @@ using qvn::testing::RecordingDiagnostics;
 
 namespace {
 
+/// @brief The instant the cases are set at.
 constexpr std::chrono::sys_seconds now = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
+/// @brief Makes an event.
+/// @param id The event identifier.
+/// @param starts The start.
+/// @param lasts The length.
+/// @param title The title.
+/// @return The event.
 GuideEvent event(std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title = "t")
 {
     return GuideEvent{8572, 203, ServiceId(1), id, starts, lasts, std::move(title), ""};
@@ -25,14 +32,20 @@ GuideEvent event(std::uint16_t id, std::chrono::sys_seconds starts, std::chrono:
 /// @brief Gives the instant a case sets.
 class SetClock final : public WallClock {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::chrono::sys_seconds now() const override { return instant; }
+
+    /// @brief The instant the clock gives.
     std::chrono::sys_seconds instant = ::now;
 };
 
 /// @brief Keeps what it is given and answers what it was told to.
 class MemoryPersistence final : public GuidePersistence {
 public:
+    /// @inheritdoc
     std::vector<GuideEvent> load() noexcept override { ++loads; return loaded; }
+
+    /// @inheritdoc
     std::expected<void, GuideSaveFailure> save(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) noexcept override
     {
         ++saves;
@@ -42,20 +55,33 @@ public:
         return {};
     }
 
+    /// @brief What `load` gives.
     std::vector<GuideEvent> loaded;
+    /// @brief What `save` last took.
     std::vector<GuideEvent> written;
+    /// @brief The instant `save` was last given.
     std::chrono::sys_seconds saved_at{};
+    /// @brief The refusal `save` answers with, or none.
     std::optional<GuideSaveFailure> refusal;
+    /// @brief The loads made.
     unsigned loads = 0;
+    /// @brief The saves made.
     unsigned saves = 0;
 };
 
+/// @brief What a case needs: the store, the persistence, the clock and the checkpoint.
 struct Fixture {
+    /// @brief Takes the counts of the store.
     qvn::testing::RecordingTelemetry telemetry;
+    /// @brief The store of the guide.
     GuideStore store{64, telemetry};
+    /// @brief Keeps the snapshot.
     MemoryPersistence persistence;
+    /// @brief The clock of the case.
     SetClock clock;
+    /// @brief Takes the lines of the checkpoint.
     RecordingDiagnostics diagnostics;
+    /// @brief The checkpoint under test.
     GuideCheckpoint checkpoint{store, persistence, clock, diagnostics};
 };
 

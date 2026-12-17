@@ -1,33 +1,36 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <algorithm>
-#include <functional>
-#include <future>
+#include <system_error>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
-#include "application/silent_diagnostics.hpp"
-#include "delivery/native_api_doubles.hpp"
-#include "delivery/native_api_frontend.hpp"
 #include "../support/event_log.hpp"
 #include "../support/eventually.hpp"
 #include "../support/scan_rounds.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "delivery/native_api_doubles.hpp"
+#include "delivery/native_api_frontend.hpp"
 #include "fake_backend.hpp"
 #include "memory_logos.hpp"
-#include "settable_lineup.hpp"
 #include "qvntuner/server.hpp"
 #include "server/event_routes.hpp"
+#include "settable_lineup.hpp"
 
 using namespace std::chrono_literals;
 using namespace qvn;
@@ -36,8 +39,12 @@ using qvntuner::ServerOptions;
 
 namespace {
 
+/// @brief The token of the server of the cases.
 constexpr const char* token = "0123456789abcdef";
 
+/// @brief Makes options for a server on loopback ports of the system's choice.
+/// @param secret The token.
+/// @return The options.
 ServerOptions loopback(std::string secret = token)
 {
     ServerOptions options;
@@ -47,23 +54,35 @@ ServerOptions loopback(std::string secret = token)
     return options;
 }
 
+/// @brief Makes a channel on a terrestrial carrier.
+/// @param number The assigned number.
+/// @return The channel.
 application::Channel channel(std::uint32_t number)
 {
     return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(7), std::nullopt, "Rete"}, number},
         std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
 }
 
+/// @brief Makes the headers of an authorized request.
+/// @param secret The token.
+/// @return The headers.
 httplib::Headers bearer(const std::string& secret = token) { return {{"Authorization", "Bearer " + secret}}; }
 
+/// @brief Reads the shared cases.
+/// @return The cases.
 nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/tunerCases.json");
     return nlohmann::json::parse(file);
 }
 
-// Reads an event stream on its own thread.
+/// @brief Reads an event stream on its own thread.
 class Reader {
 public:
+    /// @brief Starts the read.
+    /// @param port The port of the server.
+    /// @param path The path of the stream.
+    /// @param headers The headers of the request.
     Reader(std::uint16_t port, std::string path, httplib::Headers headers)
         : path_(path),
           thread_([this, port, path = std::move(path), headers = std::move(headers)] {
@@ -86,44 +105,96 @@ public:
     {
     }
 
+    /// @brief Waits for the read to end.
     ~Reader() { thread_.join(); }
 
+    /// @brief Gets what the stream has written so far.
+    /// @return The body.
     [[nodiscard]] std::string body() const { const std::scoped_lock lock(mutex_); return body_; }
+    /// @brief Tells whether the read ended.
+    /// @return `true` when it did; otherwise `false`.
     [[nodiscard]] bool done() const { const std::scoped_lock lock(mutex_); return done_; }
-    // Names the stream when it did not end.
+    /// @brief Names the stream when it did not end.
+    /// @return The path.
     [[nodiscard]] const std::string& path() const noexcept { return path_; }
-    // Ends the read at the next chunk.
+    /// @brief Ends the read at the next chunk.
     void close() { closing_ = true; }
+    /// @brief Gets the status of the answer.
+    /// @return The status, or 0 when none came.
     [[nodiscard]] int status() const { const std::scoped_lock lock(mutex_); return status_; }
+    /// @brief Gets the content type of the answer.
+    /// @return The value.
     [[nodiscard]] std::string content_type() const { const std::scoped_lock lock(mutex_); return content_type_; }
+    /// @brief Gets the cache control of the answer.
+    /// @return The value.
     [[nodiscard]] std::string cache_control() const { const std::scoped_lock lock(mutex_); return cache_control_; }
 
 private:
+    /// @brief Guards the fields the thread writes.
     mutable std::mutex mutex_;
+    /// @brief The content type of the answer.
     std::string content_type_;
+    /// @brief The cache control of the answer.
     std::string cache_control_;
+    /// @brief What the stream has written.
     std::string body_;
+    /// @brief The status of the answer.
     int status_ = 0;
+    /// @brief Whether the read ended.
     bool done_ = false;
+    /// @brief Whether the read must end at the next chunk.
     std::atomic<bool> closing_{false};
+    /// @brief The path of the stream.
     std::string path_;
+    /// @brief The thread that reads.
     std::thread thread_;
 };
 
-// Waits for a stream to end.
+/// @brief Waits for a stream to end.
+/// @param reader The reader.
+/// @return `true` when it ended in time; otherwise `false`.
 bool ended(const Reader& reader)
 {
     UNSCOPED_INFO("the stream of " << reader.path() << " did not end in time");
     return qvn::testing::eventually([&] { return reader.done(); });
 }
 
+/// @brief Tells whether a text holds a part.
+/// @param text The text.
+/// @param part The part.
+/// @return `true` when it does; otherwise `false`.
 bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
+/// @brief Counts the times a part occurs in a text, without overlap.
+/// @param text The text.
+/// @param part The part.
+/// @return The count.
 std::size_t occurrences(const std::string& text, const std::string& part)
 {
     std::size_t found = 0;
     for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) { ++found; }
     return found;
+}
+
+/// @brief Tells whether a stream wrote a scan and, after it, a line-up.
+/// @param body What the stream wrote.
+/// @return `true` when it did; otherwise `false`.
+bool scan_then_lineup(const std::string& body)
+{
+    const auto scan = body.find("event: scan\n");
+    return scan != std::string::npos && body.find("event: lineup\n", scan) != std::string::npos;
+}
+
+/// @brief Finds an entry of the shared refusals by name.
+/// @param name The name.
+/// @return The entry.
+nlohmann::json refusal_named(const std::string& name)
+{
+    for (const auto& entry : cases().at("eventRefusals")) {
+        if (entry.at("name").get<std::string>() == name) { return entry; }
+    }
+    FAIL("The shared cases hold no refusal named " << name);
+    return {};
 }
 
 } // namespace
@@ -318,16 +389,6 @@ TEST_CASE("Closing the routes ends the streams that are open and refuses a new o
     CHECK(after->status == 503);
 }
 
-namespace {
-
-bool scan_then_lineup(const std::string& body)
-{
-    const auto scan = body.find("event: scan\n");
-    return scan != std::string::npos && body.find("event: lineup\n", scan) != std::string::npos;
-}
-
-} // namespace
-
 TEST_CASE("The streams of a running server hear the scan of their session and then its line-up, and one that closes leaves the other served", "[server][events][wake]")
 {
     const auto state = std::make_shared<testing::FakeBackendState>();
@@ -353,20 +414,6 @@ TEST_CASE("The streams of a running server hear the scan of their session and th
     server.reset();
     REQUIRE(ended(staying));
 }
-
-namespace {
-
-// Finds an entry of the shared refusals by name.
-nlohmann::json refusal_named(const std::string& name)
-{
-    for (const auto& entry : cases().at("eventRefusals")) {
-        if (entry.at("name").get<std::string>() == name) { return entry; }
-    }
-    FAIL("The shared cases hold no refusal named " << name);
-    return {};
-}
-
-} // namespace
 
 TEST_CASE("The ninth stream of a server with the default limit is refused as the shared case says", "[server][events][contract]")
 {
@@ -508,9 +555,13 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
         }));
     });
     // Declared after the thread, so it runs first at exit.
+    /// @brief Lets the stalled client go once, at the latest at the end of the case.
     struct LetGo {
+        /// @brief The promise the client waits on.
         std::promise<void>& promise;
+        /// @brief Whether the client was let go.
         bool done = false;
+        /// @brief Lets the client go.
         void now() { if (!done) { done = true; promise.set_value(); } }
         ~LetGo() { now(); }
     } release{let_go};

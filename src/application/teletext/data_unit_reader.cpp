@@ -6,12 +6,19 @@ namespace qvn::application::teletext {
 
 namespace {
 
+/// @brief The first data identifier of EBU data in a PES packet.
 constexpr std::uint8_t first_data_identifier = 0x10;
+/// @brief The last data identifier of EBU data in a PES packet.
 constexpr std::uint8_t last_data_identifier = 0x1F;
+/// @brief The bytes of a data unit of teletext.
 constexpr std::size_t teletext_unit_size = 44;
+/// @brief The framing code of a teletext packet.
 constexpr std::uint8_t framing_code = 0xE4;
+/// @brief Where the framing code is in a data unit.
 constexpr std::size_t framing_at = 1;
+/// @brief Where the two bytes of the packet address start in a data unit.
 constexpr std::size_t address_at = 2;
+/// @brief Where the 40 bytes of the packet start in a data unit.
 constexpr std::size_t block_at = 4;
 
 } // namespace

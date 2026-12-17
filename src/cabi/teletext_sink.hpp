@@ -27,8 +27,11 @@ public:
     void deliver(const qvntuner::TeletextEvent& event) noexcept override;
 
 private:
+    /// @brief The function of the caller.
     qvn_teletext_function function_;
+    /// @brief The pointer handed to the function.
     void* user_;
+    /// @brief Told of a cue that could not be made, or null.
     std::shared_ptr<qvntuner::LogSink> log_;
 };
 

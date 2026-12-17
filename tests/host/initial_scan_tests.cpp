@@ -1,4 +1,4 @@
-#include <array>
+#include <initializer_list>
 
 #include <catch2/catch_test_macros.hpp>
 

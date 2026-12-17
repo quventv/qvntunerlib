@@ -38,11 +38,17 @@ public:
         Entry(RecordingLease descriptor, Channel recorded, Lease<RecordingClaim> held, Clock::time_point expiry)
             : info(std::move(descriptor)), channel(std::move(recorded)), lease(std::move(held)), deadline(expiry) {}
 
+        /// @brief The lease as the holder sees it.
         RecordingLease info;
+        /// @brief The channel the recording preserves.
         Channel channel;
+        /// @brief The claim on the tuner; nothing once it was given back.
         std::optional<Lease<RecordingClaim>> lease;
+        /// @brief When it runs out if nothing opens it.
         Clock::time_point deadline;
+        /// @brief The streams that read the recording.
         std::size_t active_streams = 0;
+        /// @brief Whether the recording was released.
         std::atomic<bool> released = false;
     };
 
@@ -93,6 +99,7 @@ public:
     [[nodiscard]] std::size_t tuner_span() const;
 
 private:
+    /// @brief The recordings, by identifier.
     Entries entries_;
 };
 

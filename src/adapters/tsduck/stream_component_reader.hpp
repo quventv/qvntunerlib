@@ -48,20 +48,29 @@ struct StreamEntry {
 struct StreamFacts {
     /// @brief One entry of an ISO 639 language descriptor.
     struct Language {
+        /// @brief The language.
         domain::LanguageCode code;
+        /// @brief What the sound is for.
         domain::AudioPurpose purpose;
     };
     /// @brief One entry of a subtitling descriptor.
     struct Subtitle {
+        /// @brief The language.
         domain::LanguageCode code;
+        /// @brief How the subtitles are meant to be read.
         domain::SubtitleStyle style;
+        /// @brief The composition page.
         std::uint16_t composition_page;
+        /// @brief The ancillary page.
         std::uint16_t ancillary_page;
     };
     /// @brief One entry of a teletext descriptor.
     struct Teletext {
+        /// @brief The language.
         domain::LanguageCode code;
+        /// @brief What the page carries.
         domain::TeletextPurpose purpose;
+        /// @brief The page.
         domain::TeletextPage page;
     };
 
@@ -99,7 +108,9 @@ struct StreamReading {
 /// @brief Turns the streams of a programme map into components, with one reader per descriptor tag.
 class StreamComponentReader final {
 public:
+    /// @brief Makes the reader with its table of descriptor readers.
     StreamComponentReader();
+    /// @brief Destroys the reader.
     ~StreamComponentReader();
     StreamComponentReader(const StreamComponentReader&) = delete;
     StreamComponentReader& operator=(const StreamComponentReader&) = delete;

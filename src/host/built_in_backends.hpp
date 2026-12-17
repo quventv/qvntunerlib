@@ -47,6 +47,7 @@ public:
     [[nodiscard]] std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends() const;
 
 private:
+    /// @brief Receives the lines of the bridges and of the streams.
     std::shared_ptr<spdlog::logger> log_;
 };
 

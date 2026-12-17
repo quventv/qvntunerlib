@@ -56,9 +56,13 @@ public:
     [[nodiscard]] std::uint64_t skipped_bytes() const noexcept { return skipped_; }
 
 private:
+    /// @brief The byte that starts a packet.
     static constexpr std::uint8_t sync_byte = domain::transport_sync_byte;
 
     /// @brief Hands over the packets starting in the bytes.
+    /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
+    /// @param data The bytes.
+    /// @param sink Takes each packet.
     /// @return Bytes read; the rest are kept for the next call.
     template <typename Sink>
     std::size_t scan(std::span<const std::uint8_t> data, Sink& sink)
@@ -85,8 +89,11 @@ private:
         return at;
     }
 
+    /// @brief The bytes of a packet that started and did not end.
     std::vector<std::uint8_t> held_;
+    /// @brief The bytes skipped.
     std::uint64_t skipped_ = 0;
+    /// @brief Whether the last packet was handed over, so that the next one is expected at once.
     bool synced_ = false;
 };
 

@@ -65,16 +65,43 @@ public:
 private:
     /// @brief Names where a row of text is drawn: the page, the row and the first column to write.
     struct RowTarget {
+        /// @brief The page.
         TeletextPage& page;
+        /// @brief The row.
         std::size_t row;
+        /// @brief The first column to write.
         std::size_t first_column;
     };
 
+    /// @brief Draws the rows of text of a page.
+    /// @param content What was received.
+    /// @param option The national option sub-set.
+    /// @param page Receives the cells.
+    /// @param stats Counts what could not be used.
     void render_text(const TeletextPageContent& content, NationalOption option, TeletextPage& page, TeletextRenderStats& stats) const;
+
+    /// @brief Draws one row.
+    /// @param row The coded bytes of the row.
+    /// @param target Where the row is drawn.
+    /// @param option The national option sub-set.
+    /// @param stats Counts what could not be used.
     void render_row(const TeletextRow& row, const RowTarget& target, NationalOption option, TeletextRenderStats& stats) const;
+
+    /// @brief Fills a row that lies under a row of double height characters.
+    /// @param row_index The row.
+    /// @param page The page.
     void render_below_double_height(std::size_t row_index, TeletextPage& page) const;
+
+    /// @brief Applies the packets X/26 of a page.
+    /// @param content What was received.
+    /// @param page The page, which receives the characters.
+    /// @param stats Counts what could not be used.
+    /// @param designation The sets the page designates.
     void enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats, const SetDesignation& designation) const;
+
+    /// @brief The code tables.
     CharacterSets sets_;
+    /// @brief Decodes the triplets of the enhancement packets.
     Hamming2418 triplets_;
 };
 

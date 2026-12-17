@@ -1,4 +1,4 @@
-// Any bytes as a guide snapshot; accepted ones round-trip.
+/// @file Fuzzes any bytes as a guide snapshot; accepted ones round-trip.
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +11,10 @@
 #include "host/guide_snapshot_codec.hpp"
 #include "host/snapshot_log.hpp"
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     static const qvn::host::GuideSnapshotLimits limits;

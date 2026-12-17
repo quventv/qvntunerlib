@@ -9,7 +9,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
+/// @brief The instant the cases start at.
 constexpr RateWindow::Clock::time_point start{1h};
+/// @brief The shortest time the clock tells apart.
 constexpr RateWindow::Clock::duration tick{1};
 
 } // namespace

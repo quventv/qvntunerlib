@@ -62,14 +62,21 @@ public:
     [[nodiscard]] std::shared_ptr<const std::string> page(const application::teletext::TeletextPage& shown) const;
 
 private:
+    /// @brief A page with its document.
     struct Entry {
+        /// @brief The page.
         application::teletext::TeletextPage page;
+        /// @brief The document written for it.
         std::shared_ptr<const std::string> document;
     };
 
+    /// @brief Makes an entry the one used last, and drops the one used longest ago when there are too many.
+    /// @param entry The entry.
     void keep(const std::shared_ptr<const Entry>& entry) const;
 
+    /// @brief Guards the entries.
     mutable std::mutex mutex_;
+    /// @brief The entries, the one used last first.
     mutable std::list<std::shared_ptr<const Entry>> kept_;
 };
 

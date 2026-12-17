@@ -1,7 +1,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <semaphore>
 #include <stop_token>
 #include <thread>
@@ -11,54 +13,89 @@
 
 #include "application/tuned_channel_streams.hpp"
 
-namespace {
 using namespace qvn;
 using namespace std::chrono_literals;
+
+namespace {
+
+/// @brief The size of a transport packet.
 constexpr std::size_t packet_size = 188;
+
+/// @brief A sequence of bytes.
 using Bytes = std::vector<std::uint8_t>;
 
+/// @brief A source that publishes only when a case says so.
 class PacedSource final : public application::MultiplexStream {
 public:
+    /// @brief Makes the source.
+    /// @param packets Where the packets go.
+    /// @param active Set to the fan-out while the source runs.
+    /// @param starts Counts the starts.
+    /// @param stops Counts the stops.
     PacedSource(application::PacketFanOut& packets, application::PacketFanOut*& active, unsigned& starts, unsigned& stops)
         : packets_(packets), active_(active), starts_(starts), stops_(stops) {}
+    /// @brief Stops the source.
     ~PacedSource() override { stop(); }
+
+    /// @inheritdoc
     std::expected<void, application::TunerError> start(const domain::Multiplex&) override
     {
         active_ = &packets_; ++starts_; running_ = true; return {};
     }
+    /// @inheritdoc
     void stop() noexcept override
     {
         if (running_) { running_ = false; ++stops_; active_ = nullptr; packets_.close(); }
     }
+
 private:
+    /// @brief Where the packets go.
     application::PacketFanOut& packets_;
+    /// @brief Set to the fan-out while the source runs.
     application::PacketFanOut*& active_;
+    /// @brief Counts the starts.
     unsigned& starts_;
+    /// @brief Counts the stops.
     unsigned& stops_;
+    /// @brief Whether the source runs.
     bool running_ = false;
 };
 
+/// @brief A filter that keeps every packet, since the fixture source has exactly one service.
 class SelectedPackets final : public application::ServiceFilter {
 public:
-    // The fixture source has exactly one service.
+    /// @inheritdoc
     void filter(std::span<const std::uint8_t> packets, Bytes& kept) override { kept.insert(kept.end(), packets.begin(), packets.end()); }
 };
 
+/// @brief A reception that makes paced sources.
 class PacedFactory final : public application::ReceptionFactory {
 public:
+    /// @inheritdoc
     std::unique_ptr<application::MultiplexStream> stream(std::size_t, application::PacketFanOut& packets) override
     { return std::make_unique<PacedSource>(packets, active, starts, stops); }
+
+    /// @inheritdoc
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override { return std::make_unique<SelectedPackets>(); }
+
+    /// @brief The fan-out of the source that runs, or null.
     application::PacketFanOut* active = nullptr;
+    /// @brief The starts.
     unsigned starts = 0;
+    /// @brief The stops.
     unsigned stops = 0;
 };
 
+/// @brief Makes no identifier of a recording.
 class NoRecordingIds final : public application::RecordingLeaseIds {
 public:
+    /// @inheritdoc
     std::optional<std::array<std::uint8_t, 16>> next() override { return std::nullopt; }
 };
 
+/// @brief Makes a packet.
+/// @param sequence The sequence number the packet carries.
+/// @return The packet.
 Bytes sample(unsigned sequence)
 {
     Bytes packet(packet_size, static_cast<std::uint8_t>(sequence));

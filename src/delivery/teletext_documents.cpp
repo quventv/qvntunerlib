@@ -11,23 +11,37 @@ namespace qvn::delivery {
 
 namespace {
 
+/// @brief The JSON type of the documents, which keeps the order of its members.
 using Json = nlohmann::ordered_json;
 using application::teletext::CellSize;
 using application::teletext::TeletextCell;
 
+/// @brief The bit that tells a cell flashes.
 constexpr unsigned flash_bit = 1;
+/// @brief The bit that tells a cell is boxed.
 constexpr unsigned boxed_bit = 2;
+/// @brief The bit that tells a cell is concealed.
 constexpr unsigned concealed_bit = 4;
+/// @brief The bit that tells a cell is a mosaic.
 constexpr unsigned mosaic_bit = 8;
+/// @brief The bit that tells a mosaic is separated.
 constexpr unsigned separated_bit = 16;
+/// @brief The bit that tells a cell is the upper half of a double height character.
 constexpr unsigned upper_bit = 32;
+/// @brief The bit that tells a cell is the lower half of a double height character.
 constexpr unsigned lower_bit = 64;
 
+/// @brief Writes a document as compact text, replacing invalid UTF-8.
+/// @param document The document.
+/// @return The text.
 std::string dump(const Json& document)
 {
     return document.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
+/// @brief Writes a cell as `[text, foreground, background, flags]`.
+/// @param cell The cell.
+/// @return The array.
 Json cell_of(const TeletextCell& cell)
 {
     const application::teletext::Utf8Writer utf8;

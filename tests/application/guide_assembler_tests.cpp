@@ -16,17 +16,36 @@ using qvn::domain::ServiceId;
 
 namespace {
 
+/// @brief Makes an instant.
+/// @param year The year.
+/// @param month The month.
+/// @param day The day.
+/// @param hour The hour.
+/// @param minute The minute.
+/// @return The instant, in universal time.
 std::chrono::sys_seconds at(int year, unsigned month, unsigned day, int hour, int minute)
 {
     return std::chrono::sys_seconds(std::chrono::sys_days(std::chrono::year(year) / std::chrono::month(month) / std::chrono::day(day))) + std::chrono::hours(hour) + std::chrono::minutes(minute);
 }
 
+/// @brief Makes an event.
+/// @param service The service identifier.
+/// @param id The event identifier.
+/// @param starts The start.
+/// @param lasts The length.
+/// @param title The title.
+/// @param description The short description.
+/// @return The event.
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title,
     std::string description = "")
 {
     return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), std::move(description)};
 }
 
+/// @brief Counts the places a text holds a piece.
+/// @param text The text.
+/// @param piece The piece.
+/// @return The count.
 std::size_t count(const std::string& text, std::string_view piece)
 {
     std::size_t found = 0;
@@ -184,6 +203,8 @@ namespace {
 class SplitGuide final {
 public:
     /// @brief Adds an event whose description holds words and nothing to join.
+    /// @param words The words.
+    /// @return This guide.
     SplitGuide& knowing(std::string words)
     {
         events_.push_back(event(1551, next_++, at(2026, 12, 7, 6, 0), 10min, "T", std::move(words)));
@@ -191,6 +212,9 @@ public:
     }
 
     /// @brief Gets the description written for two texts, or nothing when no element is written.
+    /// @param brief The short description.
+    /// @param extended The extended description.
+    /// @return The description as written, or nothing.
     [[nodiscard]] std::optional<std::string> desc(std::string brief, std::string extended) const
     {
         std::vector<GuideEvent> events = events_;
@@ -205,11 +229,15 @@ public:
     }
 
 private:
+    /// @brief The events that lend their words.
     std::vector<GuideEvent> events_;
+    /// @brief The identifier of the next event.
     std::uint16_t next_ = 1;
 };
 
 /// @brief Makes a short description that fills its descriptor beside the title "T" and ends as given.
+/// @param ending The end of the text.
+/// @return The text.
 std::string full(std::string_view ending)
 {
     std::string text;
@@ -364,6 +392,7 @@ TEST_CASE("A cut beside a digit closes a number and nothing else", "[application
     CHECK(guide.desc(full("girato nel 1960"), "con Elvis") == full("girato nel 1960 con Elvis"));
     CHECK(guide.desc(full("la stagione"), "13 con Tom") == full("la stagione 13 con Tom"));
 }
+
 TEST_CASE("A written guide says how many descriptions it rejoined and how many programmes have none", "[application][guide][log]")
 {
     std::vector<GuideEvent> events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "T", "che ora"),

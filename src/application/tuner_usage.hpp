@@ -85,8 +85,11 @@ public:
     [[nodiscard]] std::vector<TunerUsage> read() const override;
 
 private:
+    /// @brief Who holds which tuner.
     const MultiplexSharing& sharing_;
+    /// @brief What the receptions did.
     const ReceptionActivitySource& activity_;
+    /// @brief Which device a tuner is on.
     const DeviceDirectory& directory_;
 };
 

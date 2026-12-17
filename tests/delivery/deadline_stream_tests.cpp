@@ -1,10 +1,12 @@
 #include "delivery/deadline_stream.hpp"
 
-#include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <expected>
 #include <future>
+#include <memory>
 #include <stdexcept>
-#include <thread>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,28 +17,42 @@ using qvn::delivery::DeadlineStream;
 
 namespace {
 
+/// @brief A stream that gives one byte and tells when it is destroyed.
 class Held final : public ChannelStream {
 public:
+    /// @brief Makes a stream.
+    /// @param gone Is set when the stream is destroyed.
     explicit Held(std::promise<void>& gone) : gone_(gone) {}
+    /// @brief Tells that the stream is gone.
     ~Held() override { gone_.set_value(); }
+    /// @inheritdoc
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override
     {
         return std::vector<std::uint8_t>{0x47};
     }
 
 private:
+    /// @brief Is set when the stream is destroyed.
     std::promise<void>& gone_;
 };
 
+/// @brief Makes deadline streams over a held stream and tells when it is released.
 struct Fixture {
+    /// @brief Is set when the held stream is destroyed.
     std::promise<void> gone;
+    /// @brief Becomes ready when the held stream is destroyed.
     std::future<void> released = gone.get_future();
 
+    /// @brief Makes a deadline stream over a held stream.
+    /// @param deadline How long a write may last.
+    /// @return The stream.
     [[nodiscard]] std::unique_ptr<DeadlineStream> stream(std::chrono::milliseconds deadline)
     {
         return std::make_unique<DeadlineStream>(std::make_unique<Held>(gone), deadline);
     }
 
+    /// @brief Tells whether the held stream was destroyed.
+    /// @return `true` if it was; otherwise `false`.
     [[nodiscard]] bool is_released() { return released.wait_for(0ms) == std::future_status::ready; }
 };
 

@@ -1,6 +1,9 @@
-#include "adapters/bda/bda_vendor_extensions.hpp"
+#include <optional>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include "adapters/bda/bda_vendor_extensions.hpp"
 
 using namespace qvn;
 

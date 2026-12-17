@@ -9,8 +9,10 @@
 
 namespace {
 
+/// @brief Stops the run when a page it is given is out of range.
 class PageCounter final : public qvn::application::teletext::TeletextPageSink {
 public:
+    /// @inheritdoc
     void page(const qvn::application::teletext::TeletextPage& completed) override
     {
         for (std::size_t row = 0; row < qvn::application::teletext::TeletextPage::rows; ++row) {
@@ -24,6 +26,10 @@ public:
 
 } // namespace
 
+/// @brief Runs one input of the fuzzer.
+/// @param data The bytes of the input.
+/// @param size The number of bytes.
+/// @return Always 0.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     using namespace qvn::application::teletext;

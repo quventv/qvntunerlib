@@ -39,6 +39,7 @@ public:
         std::chrono::milliseconds wait, std::chrono::milliseconds patience) const;
 
 private:
+    /// @brief Gives the instants the wait is measured between.
     const SteadyClock& clock_;
 };
 
