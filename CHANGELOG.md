@@ -7,7 +7,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ### Fixed
 - On Windows the log keeps the code of a failed TSDuck stream when the receiver adds its own text, and takes its level from it. Every such failure was logged as `bridge.foreign_diagnostic` at error level, a momentary loss of signal included.
 - A tuner that is unplugged is reported as `tuner.gone` for TSDuck's `No tuner device` on Windows and for a missing device node on Linux. Both were `tuner.failed` and logged as errors.
-- The host logs a warning, not an error, when the tuner is held or absent as the session opens, when no tuner receives the plan and when a scan finds no channel.
+- The host no longer logs an error when the tuner is held or absent as the session opens, when no tuner receives the plan or when a scan finds no channel. A held tuner is logged as information, the rest as warnings.
 
 ## [1.3.0] - 2026-12-17
 

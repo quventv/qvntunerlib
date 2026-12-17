@@ -23,7 +23,19 @@ endforeach()
 
 set(failures)
 set(read 0)
-foreach(source IN ITEMS linux/tsTunerDevice.cpp windows/tsTunerDevice.cpp windows/tsTunerGraph.cpp windows/tsDirectShowGraph.cpp tsTuner.cpp tsTunerBase.cpp)
+set(folder src/libtsduck/dtv/broadcast)
+execute_process(COMMAND "${git_program}" -C "${FORK}" ls-tree -r --name-only "${revision}" "${folder}/"
+    OUTPUT_VARIABLE tree)
+string(REPLACE "\n" ";" tree "${tree}")
+# A new tuner file of either system is read too.
+set(sources)
+foreach(path IN LISTS tree)
+    if(path MATCHES "^${folder}/((linux|windows)/(tsTunerDevice|tsTunerGraph|tsDirectShowGraph)[A-Za-z]*\\.cpp|tsTuner(Base)?\\.cpp)$")
+        list(APPEND sources "${CMAKE_MATCH_1}")
+    endif()
+endforeach()
+list(FILTER sources EXCLUDE REGEX "DeviceInfo")
+foreach(source IN LISTS sources)
     execute_process(COMMAND "${git_program}" -C "${FORK}" show "${revision}:src/libtsduck/dtv/broadcast/${source}"
         OUTPUT_VARIABLE text RESULT_VARIABLE failed)
     if(failed)
