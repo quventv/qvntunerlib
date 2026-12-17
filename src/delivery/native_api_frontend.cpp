@@ -368,6 +368,7 @@ void NativeApiFrontend::serve_scan_stopped(const httplib::Request& request, http
 {
     if (!permits_scan(request, response)) { return; }
     scans_.control().request_stop();
+    diagnostics().info("native.scan_stop_requested", "A scan was asked to stop.");
     response.status = httplib::StatusCode::NoContent_204;
 }
 

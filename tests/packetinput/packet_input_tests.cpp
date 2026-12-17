@@ -112,7 +112,9 @@ static_assert(adapters::PacketInputSession<FlaggedSession>);
 class StreamOutcome final : public application::StreamDiagnostic {
 public:
     void ended() noexcept override { ++normal; }
-    void failed(application::TunerError reason, std::string_view) noexcept override { last = reason; ++failures; }
+    void failed(application::TunerError reason, std::string_view detail) noexcept override { last = reason; cause = std::string(detail); ++failures; }
+    /// What the fault said; read after the reception has been stopped.
+    std::string cause;
     std::atomic<unsigned> normal{0}, failures{0};
     // No case ends cancelled: the value marks no failure reported.
     std::atomic<application::TunerError> last{application::TunerError::cancelled};
@@ -201,6 +203,7 @@ TEST_CASE("A failed guide reader ends reception and releases its signal without 
     CHECK(outcome->failures == 1);
     CHECK(outcome->normal == 0);
     CHECK(outcome->last == application::TunerError::failed);
+    CHECK(outcome->cause == "Guide reader failed");
 }
 
 TEST_CASE("A packet input with no clock is refused")

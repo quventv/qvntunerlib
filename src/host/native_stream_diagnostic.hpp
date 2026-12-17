@@ -32,7 +32,7 @@ public:
     /// @inheritdoc
     void failed(application::TunerError reason, std::string_view detail) noexcept override
     {
-        // Each reason is a condition of its own.
+        // Each reason is a condition; its code is literal.
         report(adapters::FailureLogLevel().of(reason), application::code_of(reason).data(), application::code_of(reason), detail);
     }
 

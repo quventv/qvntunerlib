@@ -342,6 +342,7 @@ public:
         } catch (...) {
             diagnostics_->warning(packet_input_site, "A reception thread could not be started: {}.", application::HandledException().text());
             session_.stop();
+            ended_ = false;
             return std::unexpected(application::TunerError::failed);
         }
         return {};
@@ -360,6 +361,8 @@ private:
     /// @brief How the reception loop ended.
     struct Reception {
         std::optional<application::TunerError> failure;
+        /// @brief What the fault said, when a fault ended it.
+        std::string cause;
         std::size_t dropped = 0;
     };
 
@@ -371,7 +374,7 @@ private:
         }
         tell_counts();
         release(reception.failure);
-        report(reception.failure);
+        report(reception.failure, reception.cause);
     }
 
     /// @brief Writes what the reception delivered, as an information line when packets came flagged or out of sequence.
@@ -418,7 +421,8 @@ private:
                 }
             }
         } catch (...) {
-            diagnostics_->debug(packet_input_site, "A reception ended on a fault: {}.", application::HandledException().text());
+            reception.cause = application::HandledException().text();
+            diagnostics_->debug(packet_input_site, "A reception ended on a fault: {}.", reception.cause);
             reception.failure = application::TunerError::failed;
         }
         return reception;
@@ -433,10 +437,10 @@ private:
     }
 
     /// @brief Tells the outcome to the receiver the host supplied, or writes a failure to the diagnostics.
-    void report(const std::optional<application::TunerError>& failure) const noexcept
+    void report(const std::optional<application::TunerError>& failure, std::string_view cause) const noexcept
     {
         if (diagnostic_) {
-            if (failure) { diagnostic_->failed(*failure, {}); }
+            if (failure) { diagnostic_->failed(*failure, cause); }
             else { diagnostic_->ended(); }
         } else if (failure) {
             say_failure(*failure);
