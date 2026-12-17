@@ -24,6 +24,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - The XMLTV description of an event keeps its short text when there is an extended one. Text split across the two is joined again, and a space lost between two words comes back if the rest of the guide contains those words. An event whose description is only punctuation gets no `desc`.
 - `--guide-seconds 0` now also stops the guide refresh that an empty guide started on its own, which held the tuner.
 - Teletext text and mosaics sent in black are drawn in black. They kept the previous colour, so black on a new background could not be read.
+- On Linux a carrier without a signal is reported as `tuner.no_signal`. It was `tuner.failed`, logged as an error for every empty frequency of a scan.
 
 ## [1.2.0] - 2026-12-16
 

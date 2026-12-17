@@ -49,6 +49,7 @@ TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand
     constexpr std::array pinned{
         Written{"cannot start DirectShow graph: The device is in use.", TunerError::busy},
         Written{"no input DVB signal after 8 seconds", TunerError::no_signal},
+        Written{"no input signal lock after 8000 milliseconds", TunerError::no_signal},
         Written{"receive timeout on /dev/dvb/adapter0/frontend0", TunerError::no_signal},
         Written{"receive timeout on WinTV-soloHD DVBT Tuner", TunerError::no_signal},
         Written{"receive timeout on", TunerError::no_signal},
