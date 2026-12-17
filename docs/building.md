@@ -49,14 +49,14 @@ The rest is built with the `gcc` preset in MSYS2 UCRT64, with `QVN_TSDUCK_BRIDGE
 bash cmake/ci/build-macos.sh <revision> <empty folder>
 ```
 
-It needs a clean checkout of the revision, `VCPKG_ROOT`, CMake, Ninja, pkgconf, autoconf, automake, libtool and PowerShell. It builds OpenSSL, TSDuck, the qvnusbdvb driver and qvntuner for the machine's architecture, runs the tests and packages them.
+It needs a clean checkout of the revision, `VCPKG_ROOT`, CMake, Ninja, pkgconf, autoconf, automake, libtool and PowerShell; ccache is optional. It builds OpenSSL, TSDuck, the qvnusbdvb driver and qvntuner for the machine's architecture, runs the tests and packages them.
 
 | Variable | Effect |
 |---|---|
 | `MACOSX_DEPLOYMENT_TARGET` | Oldest macOS, 14.0 by default |
 | `QVN_SIGNING_IDENTITY` | Developer ID signature with hardened runtime; ad hoc without it |
 | `QVN_NOTARY_PROFILE` | Notarization with a stored `notarytool` profile |
-| `QVN_BUILD_CACHE` | Keeps the dependencies between runs |
+| `QVN_BUILD_CACHE` | Keeps the dependencies between runs and, with ccache installed, a compiler cache of the host |
 
 For an Intel package, run it on an Intel Mac or under Rosetta.
 

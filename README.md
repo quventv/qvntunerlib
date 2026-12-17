@@ -242,7 +242,7 @@ Tested with a Hauppauge WinTV-soloHD (USB `2040:8268`):
 |---|---|
 | Windows x64 | DVB-T: scan, streams, guide, teletext, unplug and replug. DVB-T2: one carrier scanned and opened |
 | Linux x64 (WSL) | DVB-T: scan, stream, guide, teletext, unplug and replug |
-| macOS, Apple silicon | DVB-T: scan, stream, guide, teletext. Unplug and replug with the driver alone |
+| macOS, Apple silicon | DVB-T: scan, streams, guide, teletext, unplug and replug |
 
 DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, teletext subtitle cues, the Windows service and the systemd accounts have not been tried on hardware. HDHomeRun and SAT>IP devices have only been tested against simulators.
 
