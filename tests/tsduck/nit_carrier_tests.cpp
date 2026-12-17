@@ -167,7 +167,7 @@ public:
             for (int at = 0; at < 100; ++at) { file.write(reinterpret_cast<const char*>(ts::NullPacket.b), ts::PKT_SIZE); }
             REQUIRE(file.good());
         }
-        REQUIRE(qvn::testing::write_emulation(xml_, recording_));
+        REQUIRE(qvn::testing::EmulationFile().write(xml_, recording_));
     }
 
     ~EmulatedTuner()

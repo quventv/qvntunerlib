@@ -122,7 +122,7 @@ public:
         if (socket == invalid) {
             return;
         }
-        static_cast<void>(send_all(socket, bytes));
+        static_cast<void>(RawSend().all(socket, bytes));
     }
 
     void close(Socket socket) noexcept

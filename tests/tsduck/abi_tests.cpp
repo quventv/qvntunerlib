@@ -222,7 +222,7 @@ std::array<uint8_t, 188> raw_section(uint16_t pid, std::vector<uint8_t> section,
     const auto length = section.size() + 1;
     section[1] = static_cast<uint8_t>((section[0] == 0 ? 0xB0 : 0xF0) | (length >> 8));
     section[2] = static_cast<uint8_t>(length);
-    const auto crc = qvn::testing::section_crc(section);
+    const auto crc = qvn::testing::SectionCrc().of(section);
     for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<uint8_t>(crc >> (24 - at * 8))); }
     std::array<uint8_t, 188> result{};
     result.fill(0xFF);
@@ -397,7 +397,7 @@ TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe r
         }
         REQUIRE(file.good());
     }
-    REQUIRE(qvn::testing::write_emulation(xml, recording));
+    REQUIRE(qvn::testing::EmulationFile().write(xml, recording));
     auto xml_utf8 = xml.u8string();
     const std::string source(xml_utf8.begin(), xml_utf8.end());
     auto* tuner = qvn_td_tuner_create({source.data(), source.size()}, 500, QVN_TD_SOURCE_DEVICE);

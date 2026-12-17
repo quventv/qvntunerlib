@@ -17,7 +17,6 @@
 
 using namespace qvn;
 using adapters::ServiceDetailsWire;
-using qvn::testing::texts_of;
 
 namespace {
 
@@ -107,7 +106,7 @@ TEST_CASE("Every enumerator of a description survives the boundary", "[tsduck][w
     CHECK(read->details.scrambled == true);
     CHECK(read->details.high_definition == false);
     CHECK(read->details.components.has_value());
-    CHECK(texts_of(read->details) == texts_of(sent));
+    CHECK(qvn::testing::ComponentText().of(read->details) == qvn::testing::ComponentText().of(sent));
 }
 
 TEST_CASE("Every service kind survives the boundary", "[tsduck][wire]")
@@ -168,7 +167,7 @@ TEST_CASE("Components are read by the stride the bridge declares", "[tsduck][wir
     const auto read = ServiceDetailsWire().read(written.wire);
 
     REQUIRE(read);
-    CHECK(texts_of(read->details) == texts_of(everything()));
+    CHECK(qvn::testing::ComponentText().of(read->details) == qvn::testing::ComponentText().of(everything()));
 }
 
 TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]")
@@ -275,7 +274,7 @@ TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
     const auto read = ServiceDetailsWire().read(write(service_of(details)).wire);
 
     REQUIRE(read);
-    CHECK(texts_of(read->details) == std::vector<std::string>{"audio 257 0  0"});
+    CHECK(qvn::testing::ComponentText().of(read->details) == std::vector<std::string>{"audio 257 0  0"});
 }
 
 TEST_CASE("A programme map that lists no stream restores as empty and one never read as unknown", "[tsduck][wire]")

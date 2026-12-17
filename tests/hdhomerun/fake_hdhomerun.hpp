@@ -165,7 +165,7 @@ private:
 
     [[nodiscard]] bool send(Socket socket, std::span<const std::uint8_t> bytes)
     {
-        return send_all(socket, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        return RawSend().all(socket, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
     [[nodiscard]] std::optional<Command> request(Socket socket, std::stop_token stop)

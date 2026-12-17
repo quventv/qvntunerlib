@@ -19,7 +19,6 @@
 using namespace qvn;
 using namespace std::chrono_literals;
 using application::TunerError;
-using qvn::testing::texts_of;
 
 namespace {
 
@@ -209,14 +208,14 @@ TEST_CASE("A service keeps its kind, provider, picture size, scrambling and ever
     CHECK(television.high_definition == true);
     CHECK(television.scrambled == false);
     CHECK(television.components.has_value());
-    CHECK(texts_of(television) == std::vector<std::string>{"video 256 1", "audio 257 1 ita 3", "subtitle 258 ita 1 1 2",
+    CHECK(qvn::testing::ComponentText().of(television) == std::vector<std::string>{"video 256 1", "audio 257 1 ita 3", "subtitle 258 ita 1 1 2",
         "teletext 259 eng 1 777", "data 260 11"});
     const auto& radio = services.back().details;
     CHECK(radio.kind == domain::ServiceKind::radio);
     CHECK(radio.scrambled == true);
     CHECK_FALSE(radio.high_definition.has_value());
     CHECK(radio.provider.empty());
-    CHECK(texts_of(radio) == std::vector<std::string>{"audio 513 0  0"});
+    CHECK(qvn::testing::ComponentText().of(radio) == std::vector<std::string>{"audio 513 0  0"});
     CHECK(scripted.log().find("debug TSDuck described 2 of 2 services, 2 with a programme map.") != std::string::npos);
 }
 

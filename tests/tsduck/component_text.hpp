@@ -45,21 +45,20 @@ public:
         return "data " + number(component.pid()) + " " + number(component.stream_type());
     }
 
+    /// @brief Names every component of a service, one line each.
+    /// @param details The description of the service.
+    /// @return The lines, none when its streams were never read.
+    [[nodiscard]] std::vector<std::string> of(const domain::ServiceDetails& details)
+    {
+        std::vector<std::string> listed;
+        for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) {
+            listed.push_back(component->accept(*this));
+        }
+        return listed;
+    }
+
 private:
     static std::string number(int value) { return std::to_string(value); }
 };
-
-/// @brief Names every component of a service, one line each.
-/// @param details The description of the service.
-/// @return The lines, none when its streams were never read.
-[[nodiscard]] inline std::vector<std::string> texts_of(const domain::ServiceDetails& details)
-{
-    std::vector<std::string> listed;
-    ComponentText visitor;
-    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) {
-        listed.push_back(component->accept(visitor));
-    }
-    return listed;
-}
 
 } // namespace qvn::testing

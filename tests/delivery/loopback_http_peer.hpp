@@ -75,7 +75,7 @@ public:
     /// @brief Sends a bounded fixture request.
     [[nodiscard]] bool send(std::string_view bytes)
     {
-        return send_all(socket_, bytes);
+        return RawSend().all(socket_, bytes);
     }
 
     /// @brief Reads the answer until closure, timeout or the fixture byte bound.
