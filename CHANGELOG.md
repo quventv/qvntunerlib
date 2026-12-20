@@ -4,6 +4,8 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-20
+
 ### Fixed
 - The time tables are no longer read from packets the demodulator flagged as errors. The time and date table has no checksum, so weak reception could report a local clock that was off by decades.
 
