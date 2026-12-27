@@ -4,6 +4,9 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ## [Unreleased]
 
+### Fixed
+- The guide no longer keeps every version of a schedule. A broadcaster may announce its programmes again under new event identifiers and stop announcing the old ones; the old ones stayed until they ended, so one hour of a channel held several copies of a programme, minutes apart. An event that has gone unannounced for two minutes now leaves when another of its service takes at least half of its time.
+
 ## [1.3.2] - 2026-12-20
 
 ### Fixed

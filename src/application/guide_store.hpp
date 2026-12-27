@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "application/guide_assembler.hpp"
@@ -85,7 +86,14 @@ public:
     /// @param telemetry The reporter; it outlives this store.
     GuideStore(std::size_t capacity, Telemetry& telemetry);
 
-    /// @brief Inserts or replaces an event by service and identifier.
+    /// @brief How long an event stays unannounced before another of its service may displace it.
+    /// @details A carrier repeats its whole schedule well within this time, so an event it still announces is never displaced.
+    static constexpr std::chrono::minutes silence_before_displacement{2};
+
+    /// @brief Inserts or replaces an event by service and identifier, and drops the events it displaces.
+    /// @details A broadcaster that moves its schedule may announce it again under new identifiers and stop announcing the old
+    /// ones, without saying so. An event is displaced when it went unannounced for `silence_before_displacement` and shares at
+    /// least half of the shorter of the two with the event announced now.
     /// @details An event that equals the one kept is stored again without a new revision, since a broadcast repeats its tables and
     /// a snapshot of the same events is not worth writing.
     /// @param event The event.
@@ -133,8 +141,27 @@ public:
 private:
     /// @brief The network, stream, service and event identifiers that name one event.
     using Key = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
+    /// @brief An event and the instant it was last announced at.
+    struct Announced {
+        std::shared_ptr<const GuideEvent> event;
+        std::chrono::sys_seconds at;
+    };
     /// @brief The events a read holds after the lock is left; an event is never changed, only replaced.
     using Held = std::vector<std::shared_ptr<const GuideEvent>>;
+
+    /// @brief Gets the first and the last key the events of a service can have.
+    /// @param network The network.
+    /// @param stream The transport stream.
+    /// @param service The service.
+    /// @return The two keys, both included.
+    [[nodiscard]] static std::pair<Key, Key> keys_of(std::uint16_t network, std::uint16_t stream, std::uint16_t service) noexcept;
+
+    /// @brief Drops the events of a service that an announced one displaces; the lock is held.
+    /// @param key The key of the announced event.
+    /// @param event The announced event.
+    /// @param now The present instant.
+    /// @return True when an event was dropped.
+    bool drop_displaced(const Key& key, const GuideEvent& event, std::chrono::sys_seconds now);
 
     /// @brief Drops the events that ended, when the store is full; at most once for each minute the clock moves forward.
     /// @param now The present instant; the lock is held.
@@ -153,7 +180,7 @@ private:
     std::atomic<std::uint64_t> capacity_refusals_{0};
     mutable std::mutex mutex_;
     std::atomic<std::uint64_t> revision_{0};
-    std::map<Key, std::shared_ptr<const GuideEvent>> events_;
+    std::map<Key, Announced> events_;
     std::optional<std::chrono::sys_seconds> swept_;
 };
 

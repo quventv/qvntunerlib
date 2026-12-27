@@ -43,6 +43,61 @@ GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_secon
 
 } // namespace
 
+TEST_CASE("A schedule announced again under new identifiers displaces the one no longer announced", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 10, noon + 1h, 30min, "old first"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(1, 11, noon + 90min, 30min, "old second"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(2, 12, noon + 1h, 30min, "another service"), noon) == GuidePutResult::stored);
+
+    REQUIRE(store.put(event(1, 20, noon + 65min, 30min, "new first"), noon + 10min) == GuidePutResult::stored);
+
+    const auto between = store.events();
+    REQUIRE(between.size() == 3);
+    CHECK(between[0].title == "old second");
+    CHECK(between[1].title == "new first");
+    CHECK(between[2].title == "another service");
+
+    REQUIRE(store.put(event(1, 21, noon + 95min, 30min, "new second"), noon + 10min) == GuidePutResult::stored);
+
+    const auto after = store.events();
+    REQUIRE(after.size() == 3);
+    CHECK(after[0].title == "new first");
+    CHECK(after[1].title == "new second");
+}
+
+TEST_CASE("Events a carrier still announces are kept, however they overlap", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+
+    for (auto at = noon; at <= noon + 10min; at += 30s) {
+        REQUIRE(store.put(event(1, 10, noon + 1h, 30min), at) == GuidePutResult::stored);
+        REQUIRE(store.put(event(1, 11, noon + 1h, 40min), at) == GuidePutResult::stored);
+    }
+
+    CHECK(store.size() == 2);
+    CHECK(store.revision() == 2);
+}
+
+TEST_CASE("An event repeated unchanged displaces one that has fallen silent, and says that the guide changed", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 10, noon + 1h, 30min, "silent"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(1, 11, noon + 1h, 30min, "announced"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(1, 11, noon + 1h, 30min, "announced"), noon + GuideStore::silence_before_displacement) == GuidePutResult::stored);
+    REQUIRE(store.size() == 2);
+
+    REQUIRE(store.put(event(1, 11, noon + 1h, 30min, "announced"), noon + GuideStore::silence_before_displacement + 1s) == GuidePutResult::stored);
+
+    const auto kept = store.events();
+    REQUIRE(kept.size() == 1);
+    CHECK(kept[0].title == "announced");
+    CHECK(store.revision() == 3);
+}
+
 TEST_CASE("An event announced again replaces the one kept, even in a full store", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;
@@ -75,12 +130,12 @@ TEST_CASE("A full store makes room from what ended and refuses when nothing has"
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store(2, telemetry);
     REQUIRE(store.put(event(1, 1, noon, 30min), noon) == GuidePutResult::stored);
-    REQUIRE(store.put(event(1, 2, noon, 3h), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(2, 2, noon, 3h), noon) == GuidePutResult::stored);
 
-    CHECK(store.put(event(1, 3, noon + 1h, 1h), noon + 10min) == GuidePutResult::capacity_full);
-    CHECK(store.put(event(1, 3, noon + 1h, 1h), noon + 41min) == GuidePutResult::stored);
+    CHECK(store.put(event(3, 3, noon + 1h, 1h), noon + 10min) == GuidePutResult::capacity_full);
+    CHECK(store.put(event(3, 3, noon + 1h, 1h), noon + 41min) == GuidePutResult::stored);
     CHECK(store.size() == 2);
-    CHECK(store.put(event(1, 4, noon + 2h, 1h), noon + 50min) == GuidePutResult::capacity_full);
+    CHECK(store.put(event(4, 4, noon + 2h, 1h), noon + 50min) == GuidePutResult::capacity_full);
 }
 
 TEST_CASE("Writers on several threads lose no event", "[application][guide][store]")
