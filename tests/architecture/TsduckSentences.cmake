@@ -1,5 +1,5 @@
 # Refuses an unclassified TSDuck tuner error sentence.
-# Arguments: PROJECT_ROOT, FORK (a clone of the TSDuck fork).
+# Arguments: PROJECT_ROOT, FORK (the TSDuck fork), git_program (may be empty).
 cmake_minimum_required(VERSION 3.31)
 
 file(STRINGS "${PROJECT_ROOT}/cmake/ci/tsduck-revision" revision LIMIT_COUNT 1)

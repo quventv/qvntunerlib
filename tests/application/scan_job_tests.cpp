@@ -76,6 +76,8 @@ struct Script {
     std::binary_semaphore final_reading{0};
     /// @brief Lets the last read go on.
     std::binary_semaphore may_read{0};
+    /// @brief The board a tune writes readings to until it takes none, which only the end of the scan brings about.
+    const SignalReadings* watched = nullptr;
     /// @brief Whether no tuner can be made.
     bool no_tuner = false;
     /// @brief Whether closing a tuner waits.
@@ -119,6 +121,7 @@ public:
             return std::unexpected(*script_.refusal);
         }
         if (observer && script_.measured) { observer->observed(multiplex, *script_.measured); }
+        if (observer && script_.watched && !outlasts_the_scan(multiplex, *observer)) { return std::unexpected(TunerError::failed); }
         return {};
     }
 
@@ -144,6 +147,22 @@ public:
     }
 
 private:
+    /// @brief Writes readings until the scan was told to stop.
+    /// @param multiplex The carrier the readings are of.
+    /// @param observer Passes a reading on while the scan runs.
+    /// @return True once a reading no longer reached the board; false when all of them did.
+    bool outlasts_the_scan(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver& observer) const
+    {
+        long long written = 0;
+        return qvn::testing::eventually([&] {
+            SignalReading reading;
+            reading.strength = SignalMeasure{++written, SignalUnit::counter};
+            observer.observed(multiplex, reading);
+            const auto shown = script_.watched->read(0);
+            return !shown || !shown->strength || shown->strength->value != written;
+        }, 2s);
+    }
+
     /// @brief The script.
     Script& script_;
     /// @brief The frequency tuned.
@@ -553,14 +572,13 @@ TEST_CASE("Destroying the job during a scan stops it after its carrier", "[appli
 {
     Fixture fixture;
     Script& script = fixture.script;
-    fixture.hold();
+    // The first tune ends as the scan is stopped.
+    script.watched = &fixture.signals;
     auto job = std::make_unique<ScanJob>(fixture.use_case, fixture.sharing, fixture.lineup, fixture.signals, fixture.persistence, fixture.telemetry, two_carriers(),
         [&script](std::size_t) { return std::make_unique<ScriptedTuner>(script); });
     REQUIRE(job->start().has_value());
     REQUIRE(script.tuning.try_acquire_for(2s));
 
-    // Either order of release and destructor gives one outcome.
-    std::jthread release([&script] { script.may_tune.release(2); });
     job.reset();
 
     CHECK(script.tunes == 1);

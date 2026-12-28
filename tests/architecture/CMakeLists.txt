@@ -27,8 +27,11 @@ if(NOT _qvn_tsduck_fork)
     set(_qvn_tsduck_fork "${PROJECT_SOURCE_DIR}/build/tsduck-fork")
 endif()
 if(EXISTS "${_qvn_tsduck_fork}/.git")
+    # A test may run on a path without git.
+    find_program(QVN_HOST_GIT NAMES git)
     add_test(NAME architecture_tsduck_sentences COMMAND ${CMAKE_COMMAND}
-        "-DPROJECT_ROOT=${PROJECT_SOURCE_DIR}" "-DFORK=${_qvn_tsduck_fork}" -P "${CMAKE_CURRENT_SOURCE_DIR}/TsduckSentences.cmake")
+        "-DPROJECT_ROOT=${PROJECT_SOURCE_DIR}" "-DFORK=${_qvn_tsduck_fork}" "-Dgit_program=${QVN_HOST_GIT}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/TsduckSentences.cmake")
     set_tests_properties(architecture_tsduck_sentences PROPERTIES TIMEOUT 90)
 endif()
 
